@@ -153,7 +153,7 @@
     } catch (e) {
       document.getElementById('fatal').classList.remove('hidden');
       document.getElementById('fatal').innerHTML =
-        'Could not load the 3D engine.<br>Check your internet connection and refresh the page.';
+        'Could not load the 3D engine.<br>Check your internet connection and refresh the page.</br>';
       throw e;
     }
     window.THREE = THREE;
