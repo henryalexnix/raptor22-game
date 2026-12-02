@@ -1,0 +1,180 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
+  <foreignObject width="100%" height="100%">
+    <html xmlns="http://www.w3.org/1999/xhtml" lang="en">
+      <head>
+        <script>(function(){const XHTML_NS="http://www.w3.org/1999/xhtml";const d=document;const define=Object["defineProperty"];const root=d.getElementsByTagName("foreignObject")[0].firstElementChild;const originalCreateElement=d.createElement.bind(d);const originalCreateElementNS=d.createElementNS.bind(d);define(d,"head",{get(){return root.querySelector("head")},configurable:true});define(d,"body",{get(){return root.querySelector("body")},configurable:true});define(d,"documentElement",{get(){return root},configurable:true});d.createElement=function(tagName,options){if(typeof tagName==="string"){return originalCreateElementNS(XHTML_NS,tagName,options)}return originalCreateElement(tagName,options)};d.createElementNS=function(namespaceURI,qualifiedName,options){if(namespaceURI==null||namespaceURI===XHTML_NS){return originalCreateElementNS(XHTML_NS,qualifiedName,options)}return originalCreateElementNS(namespaceURI,qualifiedName,options)};})();</script>
+        <style><![CDATA[html,body{margin:0;width:100%;height:100%;overflow:hidden}foreignObject{overflow:visible}]]></style>
+
+  <!-- ============ MAIN MENU ============ -->
+  <div id="menu" class="screen">
+    <div class="menu-box">
+      <div class="logo">RAPTOR STRIKE</div>
+      <div class="sub">F-22 FLIGHT COMBAT</div>
+      <button class="big go" id="btnTutorial">FLIGHT SCHOOL (START HERE!)</button>
+      <button class="big" id="btnQuick">QUICK MISSION</button>
+      <button class="big" id="btnBuilder">CUSTOM MATCH BUILDER</button>
+      <button class="big" id="btnControls">CONTROLS</button>
+      <button class="big" id="btnFull">⛶ FULL SCREEN</button>
+      <div class="note">Needs an internet connection (for the 3D engine).</div>
+      <div class="note" id="lowEndNote"></div>
+    </div>
+  </div>
+
+  <!-- ============ FLIGHT SCHOOL (TUTORIALS) ============ -->
+  <div id="tutorialMenu" class="screen hidden">
+    <div class="menu-box wide">
+      <h1>FLIGHT SCHOOL</h1>
+      <p class="tut-intro">3 lessons that teach you everything. Do them in order! You can't get hurt, and if you crash you get put back in the sky.</p>
+      <button class="big tut" id="btnTut1"><b>LESSON 1: FLYING BASICS</b><span>Climb, dive, roll, turn, throttle, afterburner, Mach 1, cameras, cockpit screens, autopilot, rings</span></button>
+      <button class="big tut" id="btnTut2"><b>LESSON 2: WEAPONS &amp; COMBAT</b><span>Master arm, radar lock, AMRAAM, Sidewinder, gun, bombs, beating missiles with flares, wingmen, a real dogfight</span></button>
+      <button class="big tut" id="btnTut3"><b>LESSON 3: TAKEOFF, NAVIGATION &amp; LANDING</b><span>Checklists, flaps, takeoff, gear, waypoints, map &amp; compass, fuel, flying home and landing</span></button>
+      <button id="btnTutBack">◀ BACK</button>
+    </div>
+  </div>
+
+  <!-- ============ MATCH BUILDER ============ -->
+  <div id="builder" class="screen hidden">
+    <div class="builder-head">
+      <h1>CUSTOM MATCH BUILDER</h1>
+      <div class="builder-buttons">
+        <button id="btnBack">◀ BACK</button>
+        <button id="btnRandom">🎲 RANDOMIZE</button>
+        <button id="btnReset">RESET</button>
+        <button class="go" id="btnLaunch">LAUNCH ▶</button>
+      </div>
+    </div>
+    <div class="builder-cols">
+      <div class="panel settings-panel">
+        <h3>MATCH SETTINGS</h3>
+        <div id="settingsList"></div>
+      </div>
+      <div class="panel loadout-panel">
+        <h3>LOADOUT</h3>
+        <div id="loadoutList"></div>
+        <div id="customLoadout" class="hidden"></div>
+        <canvas id="loadoutPreview" width="360" height="300"></canvas>
+        <div id="loadoutDesc"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ BRIEFING ============ -->
+  <div id="briefing" class="screen hidden">
+    <div class="menu-box wide">
+      <h1 id="briefTitle">MISSION</h1>
+      <div id="briefText"></div>
+      <div id="briefSummary"></div>
+      <button class="big go" id="btnStart">START MISSION</button>
+      <button id="btnBriefBack">◀ BACK</button>
+    </div>
+  </div>
+
+  <!-- ============ CONTROLS ============ -->
+  <div id="controls" class="screen hidden">
+    <div class="menu-box wide">
+      <h1>CONTROLS</h1>
+      <table class="keys">
+        <tr><td>W / S  or  ↑ / ↓</td><td>Nose down / Nose up</td></tr>
+        <tr><td>A / D  or  ← / →</td><td>Roll left / right</td></tr>
+        <tr><td>Q / E</td><td>Rudder left / right (steer on the ground)</td></tr>
+        <tr><td>R / F</td><td>Throttle up / down (top of throttle = AFTERBURNER)</td></tr>
+        <tr><td>SPACE</td><td>Fire selected weapon (hold for gun) / launch from catapult</td></tr>
+        <tr><td>1 - 7</td><td>Select: 1 Gun, 2 AIM-9X, 3 AIM-120, 4 GBU-32, 5 GBU-39, 6 AGM-88, 7 AGM-84</td></tr>
+        <tr><td>T</td><td>Lock next target</td></tr>
+        <tr><td>X</td><td>Flares + chaff</td></tr>
+        <tr><td>G / H / K / B</td><td>Gear / Hook / Flaps / Airbrake</td></tr>
+        <tr><td>Z</td><td>Wheel brakes (on the ground)</td></tr>
+        <tr><td>O</td><td>Open / close weapon bay doors</td></tr>
+        <tr><td>V</td><td>Change camera (cockpit, chase, far, flyby, weapon cam)</td></tr>
+        <tr><td>Right mouse drag  or  hold SHIFT + slide</td><td>Look around in the cockpit (SHIFT works great on a touchpad)</td></tr>
+        <tr><td>Mouse wheel / two-finger scroll</td><td>Zoom in / out</td></tr>
+        <tr><td>Left click</td><td>Press cockpit buttons (every one does something!)</td></tr>
+        <tr><td>[ ] \  (or numpad 7 8 9)</td><td>Wingmen: Attack my target / Cover me / Form up</td></tr>
+        <tr><td>N</td><td>Night vision</td></tr>
+        <tr><td>P / ESC</td><td>Pause</td></tr>
+        <tr><td>ENTER</td><td>Skip cutscene</td></tr>
+      </table>
+      <button class="big" id="btnControlsBack">◀ BACK</button>
+    </div>
+  </div>
+
+  <!-- ============ LOADING ============ -->
+  <div id="loading" class="screen hidden">
+    <div class="menu-box">
+      <div class="logo small">RAPTOR STRIKE</div>
+      <div id="loadingText">Loading...</div>
+    </div>
+  </div>
+
+  <!-- ============ IN-GAME UI ============ -->
+  <div id="gameUI" class="hidden">
+    <canvas id="hud"></canvas>
+    <div id="blackout"></div>
+    <div id="subtitle"></div>
+    <div id="tutorialBox" class="hidden"></div>
+    <div id="bigMessage"></div>
+    <div id="killFeed"></div>
+    <div id="tooltip" class="hidden"></div>
+    <div id="cutsceneBars" class="hidden"><div class="bar top"></div><div class="bar bottom"></div><div class="skip">ENTER to skip</div></div>
+  </div>
+
+  <!-- ============ PAUSE ============ -->
+  <div id="pause" class="screen hidden overlay">
+    <div class="menu-box">
+      <h1>PAUSED</h1>
+      <button class="big" id="btnResume">RESUME</button>
+      <button class="big" id="btnFull2">⛶ FULL SCREEN</button>
+      <button class="big" id="btnRestart">RESTART MISSION</button>
+      <button class="big" id="btnQuit">QUIT TO BUILDER</button>
+    </div>
+  </div>
+
+  <!-- ============ END SCREEN ============ -->
+  <div id="endScreen" class="screen hidden overlay">
+    <div class="menu-box wide">
+      <h1 id="endTitle">MISSION COMPLETE</h1>
+      <div id="endText"></div>
+      <button class="big go hidden" id="btnEndNext">NEXT LESSON ▶</button>
+      <button class="big go" id="btnEndRestart">FLY AGAIN</button>
+      <button class="big" id="btnEndBuilder">MATCH BUILDER</button>
+    </div>
+  </div>
+
+  <div id="fatal" class="hidden"></div>
+
+  <!-- The 3D engine (three.js) comes from the internet, then our game files load in order -->
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+  </script>
+  <script type="module">
+    let THREE;
+    try {
+      THREE = await import('three');
+    } catch (e) {
+      document.getElementById('fatal').classList.remove('hidden');
+      document.getElementById('fatal').innerHTML =
+        'Could not load the 3D engine.<br>Check your internet connection and refresh the page.';
+      throw e;
+    }
+    window.THREE = THREE;
+    const files = [
+      'js/util.js', 'js/audio.js', 'js/settings.js', 'js/terrain.js', 'js/models.js',
+      'js/world.js', 'js/bases.js', 'js/player.js', 'js/weapons.js', 'js/ai.js',
+      'js/mfd.js', 'js/cockpit.js', 'js/hud.js', 'js/missions.js', 'js/cutscenes.js', 'js/game.js'
+    ];
+    for (const f of files) {
+      await new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = f;
+        s.onload = resolve;
+        s.onerror = () => reject(new Error('Could not load ' + f));
+        document.body.appendChild(s);
+      });
+    }
+    G.Game.boot();
+  </script>
+
+  </body>
+    </html>
+  </foreignObject>
+</svg>
