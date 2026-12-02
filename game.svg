@@ -4,8 +4,9 @@
       <head>
         <script>(function(){const XHTML_NS="http://www.w3.org/1999/xhtml";const d=document;const define=Object["defineProperty"];const root=d.getElementsByTagName("foreignObject")[0].firstElementChild;const originalCreateElement=d.createElement.bind(d);const originalCreateElementNS=d.createElementNS.bind(d);define(d,"head",{get(){return root.querySelector("head")},configurable:true});define(d,"body",{get(){return root.querySelector("body")},configurable:true});define(d,"documentElement",{get(){return root},configurable:true});d.createElement=function(tagName,options){if(typeof tagName==="string"){return originalCreateElementNS(XHTML_NS,tagName,options)}return originalCreateElement(tagName,options)};d.createElementNS=function(namespaceURI,qualifiedName,options){if(namespaceURI==null||namespaceURI===XHTML_NS){return originalCreateElementNS(XHTML_NS,qualifiedName,options)}return originalCreateElementNS(namespaceURI,qualifiedName,options)};})();</script>
         <style><![CDATA[html,body{margin:0;width:100%;height:100%;overflow:hidden}foreignObject{overflow:visible}]]></style>
+      </head>
+      <body>
 
-  <!-- ============ MAIN MENU ============ -->
   <div id="menu" class="screen">
     <div class="menu-box">
       <div class="logo">RAPTOR STRIKE</div>
@@ -20,7 +21,6 @@
     </div>
   </div>
 
-  <!-- ============ FLIGHT SCHOOL (TUTORIALS) ============ -->
   <div id="tutorialMenu" class="screen hidden">
     <div class="menu-box wide">
       <h1>FLIGHT SCHOOL</h1>
@@ -32,7 +32,6 @@
     </div>
   </div>
 
-  <!-- ============ MATCH BUILDER ============ -->
   <div id="builder" class="screen hidden">
     <div class="builder-head">
       <h1>CUSTOM MATCH BUILDER</h1>
@@ -58,7 +57,6 @@
     </div>
   </div>
 
-  <!-- ============ BRIEFING ============ -->
   <div id="briefing" class="screen hidden">
     <div class="menu-box wide">
       <h1 id="briefTitle">MISSION</h1>
@@ -69,7 +67,6 @@
     </div>
   </div>
 
-  <!-- ============ CONTROLS ============ -->
   <div id="controls" class="screen hidden">
     <div class="menu-box wide">
       <h1>CONTROLS</h1>
@@ -98,7 +95,6 @@
     </div>
   </div>
 
-  <!-- ============ LOADING ============ -->
   <div id="loading" class="screen hidden">
     <div class="menu-box">
       <div class="logo small">RAPTOR STRIKE</div>
@@ -106,7 +102,6 @@
     </div>
   </div>
 
-  <!-- ============ IN-GAME UI ============ -->
   <div id="gameUI" class="hidden">
     <canvas id="hud"></canvas>
     <div id="blackout"></div>
@@ -118,7 +113,6 @@
     <div id="cutsceneBars" class="hidden"><div class="bar top"></div><div class="bar bottom"></div><div class="skip">ENTER to skip</div></div>
   </div>
 
-  <!-- ============ PAUSE ============ -->
   <div id="pause" class="screen hidden overlay">
     <div class="menu-box">
       <h1>PAUSED</h1>
@@ -129,7 +123,6 @@
     </div>
   </div>
 
-  <!-- ============ END SCREEN ============ -->
   <div id="endScreen" class="screen hidden overlay">
     <div class="menu-box wide">
       <h1 id="endTitle">MISSION COMPLETE</h1>
@@ -142,7 +135,6 @@
 
   <div id="fatal" class="hidden"></div>
 
-  <!-- The 3D engine (three.js) comes from the internet, then our game files load in order -->
   <script type="importmap">
     { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
   </script>
