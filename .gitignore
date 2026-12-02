@@ -1,0 +1,7 @@
+# Only the game itself goes to GitHub. Everything else stays on this PC.
+/*
+!/index.html
+!/style.css
+!/js/
+!/README.md
+!/.gitignore

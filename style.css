@@ -1,0 +1,132 @@
+/* ===== RAPTOR STRIKE - page styles ===== */
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden;
+  background: #05070c; color: #d8e4f0;
+  font-family: "Segoe UI", Tahoma, sans-serif;
+  user-select: none;
+}
+canvas#game3d { position: fixed; inset: 0; display: block; }
+.hidden { display: none !important; }
+
+.screen {
+  position: fixed; inset: 0; z-index: 10;
+  display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at 50% 30%, #1d2c44 0%, #070a12 70%);
+}
+.screen.overlay { background: rgba(3, 6, 12, 0.78); z-index: 30; }
+
+.menu-box {
+  background: rgba(10, 18, 30, 0.85);
+  border: 1px solid #3a5a80; border-radius: 10px;
+  padding: 30px 44px; text-align: center; min-width: 380px;
+  box-shadow: 0 0 40px rgba(60, 130, 255, 0.25);
+  max-height: 92vh; overflow-y: auto;
+}
+.menu-box.wide { max-width: 860px; }
+.logo {
+  font-size: 64px; font-weight: 900; letter-spacing: 8px;
+  background: linear-gradient(#ffffff, #8fb6e6 60%, #4a6f9c);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  font-style: italic;
+}
+.logo.small { font-size: 40px; }
+.sub { letter-spacing: 10px; color: #f0b040; margin-bottom: 26px; font-weight: bold; }
+.note { margin-top: 18px; font-size: 12px; color: #6f85a3; }
+h1 { letter-spacing: 4px; color: #f0b040; margin: 6px 0 16px; font-size: 26px; }
+h3 { margin: 0 0 10px; color: #8fb6e6; letter-spacing: 3px; font-size: 14px; }
+
+button {
+  background: #16263d; color: #d8e4f0; border: 1px solid #3a5a80;
+  padding: 8px 16px; border-radius: 5px; cursor: pointer;
+  font-weight: bold; letter-spacing: 1px; font-size: 14px;
+}
+button:hover { background: #24406a; border-color: #6fa0e0; }
+button.big { display: block; width: 100%; margin: 10px 0; padding: 14px; font-size: 18px; }
+button.go { background: #2e6b2a; border-color: #5fbf55; }
+button.go:hover { background: #3d8a37; }
+
+/* ===== Builder ===== */
+#builder { flex-direction: column; justify-content: flex-start; padding: 14px 20px; }
+.builder-head { display: flex; width: 100%; max-width: 1400px; align-items: center; justify-content: space-between; }
+.builder-buttons button { margin-left: 6px; }
+.builder-cols { display: flex; gap: 16px; width: 100%; max-width: 1400px; flex: 1; min-height: 0; }
+.panel {
+  background: rgba(10, 18, 30, 0.85); border: 1px solid #2c4666; border-radius: 8px;
+  padding: 12px; overflow-y: auto;
+}
+.settings-panel { flex: 3; }
+.loadout-panel { flex: 2; }
+#settingsList { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 6px 16px; }
+@media (max-width: 1000px) { .builder-cols { flex-direction: column; overflow-y: auto; } .panel { overflow: visible; } }
+.setting {
+  display: flex; align-items: center; justify-content: space-between;
+  background: #0d1828; border: 1px solid #1f3350; border-radius: 5px; padding: 5px 8px;
+}
+.setting:hover { border-color: #4a78b0; }
+.setting .label { font-size: 13px; color: #9bb3d0; }
+.setting .chooser { display: flex; align-items: center; gap: 6px; }
+.setting .value { min-width: 130px; text-align: center; font-weight: bold; color: #fff; font-size: 13px; }
+.setting .arrow { padding: 2px 9px; font-size: 13px; }
+.setting.off { opacity: 0.45; }
+
+.loadout-btn {
+  display: block; width: 100%; text-align: left; margin: 3px 0; font-size: 13px; padding: 6px 10px;
+}
+.loadout-btn.sel { background: #3a5f2a; border-color: #8fd060; }
+#loadoutPreview { width: 100%; margin-top: 8px; background: #08101c; border-radius: 6px; }
+#loadoutDesc { font-size: 13px; color: #9bb3d0; margin-top: 6px; }
+#customLoadout { margin-top: 6px; }
+#customLoadout .setting { margin: 3px 0; }
+
+#briefText { text-align: left; line-height: 1.6; margin-bottom: 12px; white-space: pre-line; }
+#briefSummary { text-align: left; font-size: 13px; color: #8fb6e6; margin-bottom: 14px; columns: 2; }
+table.keys { margin: 0 auto 10px; border-collapse: collapse; text-align: left; }
+table.keys td { padding: 4px 12px; border-bottom: 1px solid #1f3350; font-size: 14px; }
+table.keys td:first-child { color: #f0b040; font-weight: bold; white-space: nowrap; }
+#loadingText { margin-top: 16px; color: #8fb6e6; }
+#endText { line-height: 1.7; margin-bottom: 12px; white-space: pre-line; }
+
+/* ===== In-game UI ===== */
+#gameUI { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
+#hud { position: absolute; inset: 0; width: 100%; height: 100%; }
+#blackout { position: absolute; inset: 0; background: #000; opacity: 0; }
+#subtitle {
+  position: absolute; bottom: 9%; left: 50%; transform: translateX(-50%);
+  color: #fff; font-size: 20px; text-shadow: 0 0 6px #000, 0 0 3px #000;
+  text-align: center; max-width: 80%;
+}
+#bigMessage {
+  position: absolute; top: 22%; width: 100%; text-align: center;
+  font-size: 40px; font-weight: 900; letter-spacing: 6px; color: #f0b040;
+  text-shadow: 0 0 10px #000;
+}
+#killFeed { position: absolute; top: 12px; right: 16px; text-align: right; font-size: 15px; }
+#killFeed div { background: rgba(0,0,0,0.45); padding: 3px 8px; margin: 3px 0; border-radius: 4px; }
+#tooltip {
+  position: absolute; background: rgba(0,0,0,0.75); color: #ffe080; padding: 4px 8px;
+  border: 1px solid #806020; border-radius: 4px; font-size: 13px; white-space: nowrap;
+}
+#cutsceneBars .bar { position: absolute; left: 0; right: 0; height: 9vh; background: #000; }
+#cutsceneBars .top { top: 0; } #cutsceneBars .bottom { bottom: 0; }
+#cutsceneBars .skip { position: absolute; bottom: 2.5vh; right: 20px; color: #888; font-size: 13px; }
+/* ===== Flight school ===== */
+.tut-intro { color: #9bb3d0; margin: 0 0 10px; }
+button.tut { text-align: left; }
+button.tut b { display: block; font-size: 18px; }
+button.tut span { display: block; font-size: 13px; font-weight: normal; color: #9bb3d0; margin-top: 4px; letter-spacing: 0; }
+#tutorialBox {
+  position: absolute; top: 8px; left: 10px;
+  width: min(430px, 30vw); background: rgba(2, 22, 10, 0.82); font-size: 16px !important;
+  border: 2px solid #3dff6e; border-radius: 8px; padding: 10px 16px;
+  color: #e8ffe8; font-size: 17px; line-height: 1.45; box-shadow: 0 0 18px rgba(61, 255, 110, 0.3);
+}
+#tutorialBox .tstep { color: #3dff6e; font-weight: bold; font-size: 13px; letter-spacing: 2px; margin-bottom: 4px; }
+#tutorialBox .key {
+  display: inline-block; background: #e8e8e8; color: #111; border-radius: 4px; padding: 0 6px;
+  font-family: Consolas, monospace; font-size: 15px; box-shadow: 0 2px 0 #888;
+}
+#fatal {
+  position: fixed; inset: 0; z-index: 99; background: #200; color: #fcc;
+  display: flex; align-items: center; justify-content: center; text-align: center; font-size: 22px;
+}
