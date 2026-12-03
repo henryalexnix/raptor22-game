@@ -32,7 +32,7 @@ G.Weapons = {
       isMissile: !spec.bomb, isBomb: !!spec.bomb,
       phase: bay === 'main' || spec.bomb ? 'drop' : 'motor',
       dropTime: bay === 'main' ? 0.4 : 0.05,
-      motorTime: type === 'aim9' || type === 'r73' ? 3 : type === 'agm84' ? 60 : 6,
+      motorTime: type === 'aim9' || type === 'r73' ? 3 : type === 'agm84' ? 60 : 5,
       maxLife: type === 'agm84' ? 300 : spec.bomb ? 120 : 45,
       speed: vel.length(),
       team: owner.team,
@@ -51,15 +51,23 @@ G.Weapons = {
       if (!target && spec.kind === 'air') w.searching = true;
       if (!target && type === 'agm88') w.target = this.nearestSam(pos, owner.fwd);
     }
+    // RARE malfunctions (about 3 in 100 launches) - for everyone, enemies too
+    if (type !== 'bomb' && Math.random() < 0.03) {
+      let why;
+      if (spec.bomb) { w.dud = true; why = 'DUD! That bomb won\'t explode'; }
+      else if (Math.random() < 0.5) { w.motorFail = true; w.phase = 'drop'; why = 'MALFUNCTION: the missile motor didn\'t light'; }
+      else { w.guidanceFail = true; why = 'MALFUNCTION: missile guidance failed - it\'s flying blind'; }
+      if (owner.isPlayer) setTimeout(() => { G.feed(why, '#ff9040'); G.Audio.tone(300, 0.25, 0.08, 'sawtooth'); }, 900);
+    }
     this.list.push(w);
     return w;
   },
 
   // enemy weapons
   ENEMY: {
-    r73: { short: 'R-73', kind: 'air', seeker: 'ir', speed: 820, turn: 35, dmg: 55, range: 9000 },
-    r77: { short: 'R-77', kind: 'air', seeker: 'radar', speed: 1100, turn: 25, dmg: 60, range: 35000 },
-    sam: { short: 'SAM', kind: 'air', seeker: 'radar', speed: 1000, turn: 22, dmg: 65, range: 25000 },
+    r73: { short: 'R-73', kind: 'air', seeker: 'ir', speed: 700, turn: 32, dmg: 55, range: 7000 },
+    r77: { short: 'R-77', kind: 'air', seeker: 'radar', speed: 880, turn: 24, dmg: 60, range: 22000 },
+    sam: { short: 'SAM', kind: 'air', seeker: 'radar', speed: 820, turn: 22, dmg: 65, range: 20000 },
     bomb: { short: 'BOMB', bomb: true, dmg: 150, radius: 60 },
   },
 
@@ -87,21 +95,45 @@ G.Weapons = {
   // Every burning flare near a plane keeps trying to pull missiles away from it.
   // Heat seekers fall for flares a lot; radar missiles less (that's the chaff).
   // Works best when the missile is close (under 3 km), so time your flares!
+  // Like real life:
+  //  - Heat seekers (AIM-9X, R-73) can chase flares. The AIM-9X is built to ignore flares,
+  //    so it's fooled less often than old enemy missiles - but not never.
+  //  - Radar missiles (AIM-120, R-77, SAMs) don't care about flares. The chaff that pops
+  //    out with them fools them sometimes, and so does "NOTCHING": flying sideways to the
+  //    missile, which makes you hard for its radar to see.
   updateDecoys(dt) {
     for (const m of this.list) {
       if (!m.alive || !m.isMissile || m.phase === 'drop') continue;
       const T = m.target;
       if (!T || T.isFlare || !T.pos) continue;
       const dM = m.pos.distanceTo(T.pos);
-      if (dM > 6000) continue;
       const ir = m.spec.seeker === 'ir';
       const ours = m.team === 'blue';           // our missiles are newer and harder to fool
-      let rate = (ir ? 0.22 : 0.1) * (ours ? 0.3 : 1) * (dM < 3000 ? 1.6 : 1);
+      // notching: target flying across the missile's path (not toward or away from it)
+      if (!ir && T.vel && dM < 12000 && !m.lostLock) {
+        const sp = T.vel.length();
+        if (sp > 120) {
+          const across = 1 - Math.abs(T.vel.clone().divideScalar(sp).dot(m.pos.clone().sub(T.pos).normalize()));
+          if (across > 0.9) {
+            const skill = T.isPlayer ? 0.6 : (T.skill || 0.3);
+            if (Math.random() < 0.15 * (0.5 + skill) * (T.isBoss && ours ? 4 : 1) * dt) {          // the Black Baron is a notching expert
+              m.lostLock = true;
+              if (T.isPlayer) { G.feed('You NOTCHED the missile! (flying sideways to it)', '#3dff6e'); G.Audio.tone(1200, 0.12, 0.06, 'sine'); }
+              else if (m.owner && m.owner.isPlayer) G.feed(T.name + ' dodged your missile by notching', '#ffb02e');
+              continue;
+            }
+          }
+        }
+      }
+      if (dM > 6000) continue;
+      let rate = (ir ? 0.22 : 0.1) * (ours ? (ir ? 0.1 : 0.3) : 1) * (dM < 3000 ? 1.6 : 1);
+      if (T.isBoss && ours) rate *= 6;          // the Baron times his flares and chaff perfectly
       for (const f of this.flares) {
         if (!f.alive || f.team !== T.team || f.pos.distanceTo(T.pos) > 600) continue;
         if (Math.random() < rate * dt) {
           m.target = f; m.decoyed = true;
           if (T.isPlayer) { G.feed('Your flares fooled a missile!', '#3dff6e'); G.Audio.tone(1200, 0.12, 0.06, 'sine'); }
+          else if (m.owner && m.owner.isPlayer) G.feed(T.name + '\'s ' + (ir ? 'flares' : 'chaff') + ' fooled your missile', '#ffb02e');
           break;
         }
       }
@@ -167,12 +199,14 @@ G.Weapons = {
       // ---- missiles ----
       if (w.phase === 'drop') {
         w.vel.y -= 9.81 * dt;
-        if (w.t > w.dropTime) { w.phase = 'motor'; w.speed = w.vel.length(); }
+        if (w.motorFail) w.maxLife = Math.min(w.maxLife, 15);          // dead motor: it just falls
+        else if (w.t > w.dropTime) { w.phase = 'motor'; w.speed = w.vel.length(); }
       } else {
         const motor = w.t < w.motorTime;
         const top = spec.speed + (w.owner.speed || 0) * 0.3;
-        if (motor) w.speed = Math.min(top, w.speed + 380 * dt);
-        else w.speed = Math.max(150, w.speed - 25 * dt);
+        if (motor) w.speed = Math.min(top, w.speed + 250 * dt);
+        else w.speed = Math.max(150, w.speed - 20 * dt);      // motor burned out: slows down, so long shots can fall short
+        if (!motor && w.speed < 250) w.maxLife = Math.min(w.maxLife, w.t + 2);   // out of energy: it gives up
         // target already destroyed? look for a new one in front of the missile
         if (w.target && w.target.alive === false && !w.target.isFlare && spec.kind === 'air' && w.team === 'blue') {
           w.target = null; w.searching = true; w.searchUntil = w.t + 3;
@@ -193,6 +227,38 @@ G.Weapons = {
           w.ecmRolled = true; if (Math.random() < 0.3) { w.lostLock = true; if (w.target.isPlayer) G.feed('ECM fooled a missile!', '#36e8ff'); }
         }
         let dir = w.vel.clone().normalize();
+        if (w.guidanceFail && w.t > 0.8) w.lostLock = true;
+        // SAM missiles are steered by their site's radar. If the site can't see you anymore
+        // (you dove low or behind a hill) or it was destroyed, the missile goes blind.
+        if (w.type === 'sam' && w.owner && w.owner.isSam && !w.lostLock && w.target && w.target.isPlayer) {
+          if (!w.owner.alive || !w.owner.canSeeP) w.blindT = (w.blindT || 0) + dt; else w.blindT = 0;
+          if (w.blindT > 1) { w.lostLock = true; G.feed('The SAM lost you! (low flying / hidden by terrain)', '#3dff6e'); G.Audio.tone(1200, 0.12, 0.06, 'sine'); }
+        }
+        // TERRAIN tricks (work against any missile chasing a jet):
+        //  1. masking: a hill or mountain between the missile and its target hides the target
+        //  2. ground clutter: flying LOW over BUMPY ground confuses radar missiles (and
+        //     sometimes heat seekers). Lower + bumpier = more likely to lose you.
+        const T0 = w.target;
+        if (!w.lostLock && T0 && !T0.isFlare && T0.alive !== false && T0.kind === 'air' && w.t > 1) {
+          const lose = (why) => {
+            w.lostLock = true;
+            if (T0.isPlayer) { G.feed(why, '#3dff6e'); G.Audio.tone(1200, 0.12, 0.06, 'sine'); }
+            else if (w.owner && w.owner.isPlayer) G.feed(T0.name + ' shook off your missile using the terrain', '#ffb02e');
+          };
+          w.losT = (w.losT || 0) - dt;
+          if (w.losT <= 0) {                       // check a few times a second (saves work)
+            w.losT = 0.2;
+            if (G.terrainBlocks(w.pos, T0.pos)) w.maskT = (w.maskT || 0) + 0.2; else w.maskT = 0;
+            const agl = T0.pos.y - G.groundHeight(T0.pos.x, T0.pos.z);
+            w.clutter = 0;
+            if (agl < 250) {
+              const rough = G.terrainRoughness(T0.pos.x, T0.pos.z);
+              if (rough > 40) w.clutter = (w.spec.seeker === 'ir' ? 0.03 : 0.07) * (1 - agl / 250) * Math.min(1, rough / 150) * (T0.isPlayer ? 1 : 0.6);
+            }
+          }
+          if (w.maskT >= 0.4) lose('The missile lost you behind the mountain!');
+          else if (w.clutter > 0 && Math.random() < w.clutter * dt) lose('The missile lost you in the ground clutter! (low over rough terrain)');
+        }
         const tgt = !w.lostLock && w.target && w.target.alive !== false ? w.target : null;
         // lost its target (fooled by flares, or missed)? it self-destructs a few seconds later
         if (!tgt && !w.searching && w.type !== 'agm84') w.maxLife = Math.min(w.maxLife, w.t + 4);
@@ -261,6 +327,10 @@ G.Weapons = {
   detonate(w, ground) {
     if (!w.alive) return;
     w.alive = false;
+    if (w.dud) {                 // dud bomb: just a thud and some dust, no explosion
+      for (let i = 0; i < 8; i++) G.World.smoke.spawn(w.pos, new THREE.Vector3(G.rand(-3, 3), G.rand(2, 8), G.rand(-3, 3)), 6, 2, [0.5, 0.45, 0.4]);
+      return;
+    }
     const size = w.spec.bomb ? (w.type === 'gbu32' ? 3 : 1.8) : (w.spec.radius ? 1.5 : 0.7);
     G.World.explode(w.pos.clone(), size, { ground });
     if (w.spec.radius) this.areaDamage(w, null);

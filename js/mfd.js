@@ -316,6 +316,7 @@ G.MFD = class {
     // units
     for (const u of G.units) {
       if (!u.alive) continue;
+      if (u.team === 'red' && u.kind === 'air' && !P.canSee(u)) continue;   // only enemies you've detected
       const [x, y] = toMap(u.pos);
       if (Math.abs(x) > 400 || Math.abs(y) > 400) continue;
       c.save(); c.translate(x, y); c.rotate(-rot);

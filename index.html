@@ -16,6 +16,7 @@
       <button class="big go" id="btnTutorial">FLIGHT SCHOOL (START HERE!)</button>
       <button class="big" id="btnQuick">QUICK MISSION</button>
       <button class="big" id="btnBuilder">CUSTOM MATCH BUILDER</button>
+      <button class="big bomber" id="btnBomber">FORTRESS GUNNERS <span>WW2 bomber crew mode</span></button>
       <button class="big" id="btnControls">CONTROLS</button>
       <button class="big" id="btnFull">⛶ FULL SCREEN</button>
       <div class="note">Needs an internet connection (for the 3D engine).</div>
@@ -27,10 +28,11 @@
   <div id="tutorialMenu" class="screen hidden">
     <div class="menu-box wide">
       <h1>FLIGHT SCHOOL</h1>
-      <p class="tut-intro">3 lessons that teach you everything. Do them in order! You can't get hurt, and if you crash you get put back in the sky.</p>
+      <p class="tut-intro">4 lessons that teach you everything. Do them in order! You can't get hurt, and if you crash you get put back in the sky.</p>
       <button class="big tut" id="btnTut1"><b>LESSON 1: FLYING BASICS</b><span>Climb, dive, roll, turn, throttle, afterburner, Mach 1, cameras, cockpit screens, autopilot, rings</span></button>
       <button class="big tut" id="btnTut2"><b>LESSON 2: WEAPONS &amp; COMBAT</b><span>Master arm, radar lock, AMRAAM, Sidewinder, gun, bombs, beating missiles with flares, wingmen, a real dogfight</span></button>
       <button class="big tut" id="btnTut3"><b>LESSON 3: TAKEOFF, NAVIGATION &amp; LANDING</b><span>Checklists, flaps, takeoff, gear, waypoints, map &amp; compass, fuel, flying home and landing</span></button>
+      <button class="big tut" id="btnTut4"><b>LESSON 4: EMERGENCIES &amp; DAMAGE</b><span>Engine fire, flying on one engine, damaged controls, fuel leak, gun jam, stall recovery, G-force blackout, ejecting</span></button>
       <button id="btnTutBack">◀ BACK</button>
     </div>
   </div>
@@ -114,9 +116,9 @@
     <canvas id="hud"></canvas>
     <div id="blackout"></div>
     <div id="subtitle"></div>
-    <div id="tutorialBox" class="hidden"></div>
-    <div id="bigMessage"></div>
+    <div id="tutorialBox" class="hidden"></div>    <div id="bigMessage"></div>
     <div id="killFeed"></div>
+    <button id="raidStart" class="hidden">▶ START</button>
     <div id="tooltip" class="hidden"></div>
     <div id="cutsceneBars" class="hidden"><div class="bar top"></div><div class="bar bottom"></div><div class="skip">ENTER to skip</div></div>
   </div>
@@ -128,7 +130,7 @@
       <button class="big" id="btnResume">RESUME</button>
       <button class="big" id="btnFull2">⛶ FULL SCREEN</button>
       <button class="big" id="btnRestart">RESTART MISSION</button>
-      <button class="big" id="btnQuit">QUIT TO BUILDER</button>
+      <button class="big" id="btnQuit">QUIT</button>
     </div>
   </div>
 
@@ -163,7 +165,7 @@
     const files = [
       'js/util.js', 'js/audio.js', 'js/settings.js', 'js/terrain.js', 'js/models.js',
       'js/world.js', 'js/bases.js', 'js/player.js', 'js/weapons.js', 'js/ai.js',
-      'js/mfd.js', 'js/cockpit.js', 'js/hud.js', 'js/missions.js', 'js/cutscenes.js', 'js/game.js'
+      'js/mfd.js', 'js/cockpit.js', 'js/hud.js', 'js/missions.js', 'js/cutscenes.js', 'js/bomber.js', 'js/game.js'
     ];
     for (const f of files) {
       await new Promise((resolve, reject) => {

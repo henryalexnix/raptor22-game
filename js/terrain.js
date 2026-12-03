@@ -325,3 +325,24 @@ G.groundHeight = function (x, z) {
   }
   return h;
 };
+
+// How bumpy is the ground around a spot? (difference between highest and lowest point
+// nearby, in meters). Flat ground or water = about 0, mountains = hundreds.
+G.terrainRoughness = function (x, z) {
+  let lo = 1e9, hi = -1e9;
+  for (const [dx, dz] of [[0, 0], [500, 0], [-500, 0], [0, 500], [0, -500], [350, 350], [-350, -350], [350, -350], [-350, 350]]) {
+    const h = G.groundHeight(x + dx, z + dz);
+    if (h < lo) lo = h; if (h > hi) hi = h;
+  }
+  return hi - lo;
+};
+
+// Is a hill/mountain blocking the straight line between two points?
+G.terrainBlocks = function (a, b) {
+  for (let i = 1; i < 12; i++) {
+    const t = i / 12;
+    const x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t, z = a.z + (b.z - a.z) * t;
+    if (G.groundHeight(x, z) > y + 3) return true;
+  }
+  return false;
+};

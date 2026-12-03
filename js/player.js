@@ -26,7 +26,7 @@ G.Player = class {
     this.selected = this.firstWeapon();
     this.lock = null; this.lockTime = 0; this.irLock = null; this.irTime = 0;
     this.bays = { main: { open: 0, hold: 0 }, side: [{ open: 0, hold: 0 }, { open: 0, hold: 0 }], manual: false, gun: 0 };
-    this.queue = [];
+    this.queue = []; this.reload = {}; this.armT = 0;
     this.ctrl = { pitch: 0, roll: 0, yaw: 0 };
     this.g = 1; this.gSmooth = 1; this.maxG = 1; this.minG = 1; this.aoa = 0; this.mach = 0;
     this.gLimit = 9; this.gLimiterOn = true;
@@ -45,9 +45,10 @@ G.Player = class {
     const fm = cfg.flight;
     this.fm = {
       arcade: fm === 'Arcade', sim: fm === 'Simulation',
-      clMax: fm === 'Arcade' ? 2.6 : fm === 'Realistic' ? 1.9 : 1.6,
-      rollRate: fm === 'Arcade' ? 3.6 : 3.2,
-      pitchMax: fm === 'Arcade' ? 1.1 : 0.85,
+      // the F-22 is very agile: lots of lift (tight turns) and a fast roll
+      clMax: fm === 'Arcade' ? 3.0 : fm === 'Realistic' ? 2.4 : 2.0,
+      rollRate: fm === 'Arcade' ? 4.4 : 3.9,
+      pitchMax: fm === 'Arcade' ? 1.4 : 1.15,
     };
   }
 
@@ -213,13 +214,18 @@ G.Player = class {
     const gLim = this.gLimiterOn ? this.gLimit : 12;
     const nCmd = this.ctrl.pitch >= 0 ? 1 + this.ctrl.pitch * (gLim - 1) : 1 + this.ctrl.pitch * 4;
     const clReq = nCmd * m * 9.81 / Math.max(q * S, 1);
-    const aoaMax = this.fm.arcade ? stallAoa * 0.95 : (this.fm.sim ? stallAoa * 1.6 : stallAoa * 1.1);
+    // the F-22 can fly at very high angles of attack (nose way above where it's going)
+    const aoaMax = this.fm.arcade ? stallAoa * 0.95 : (this.fm.sim ? stallAoa * 1.6 : stallAoa * 1.35);
     const aoaReq = G.clamp((clReq - flapCL) / clA, -0.25, aoaMax);
-    const perp = acc.clone(); perp.y += 0;    // flight path turning rate
     const ff = acc.dot(liftDir) / as;
     let pitchRate = ff + (aoaReq - aoa) * 4.5;
     const authority = G.clamp(q / 9000, 0.12, 1);
-    pitchRate = G.clamp(pitchRate, -this.fm.pitchMax * authority - 0.1, this.fm.pitchMax * authority + 0.1);
+    // THRUST VECTORING: the F-22's engine nozzles tilt up and down, so the nose still swings
+    // around fast even when you're slow (more throttle = more nozzle power)
+    const rpm = (this.engRPM[0] + this.engRPM[1]) / 2;
+    const tv = 0.5 * Math.min(1, this.throttle / 0.85) * rpm;
+    const pitchAuth = Math.max(authority, tv);
+    pitchRate = G.clamp(pitchRate, -this.fm.pitchMax * pitchAuth - 0.1, this.fm.pitchMax * pitchAuth + 0.1);
     // stability: arcade auto-coordinates turns
     const rollRate = this.ctrl.roll * this.fm.rollRate * authority * (1 - this.damage.hyd * 0.6);
     let yawRate = this.ctrl.yaw * 0.35 * authority + beta * 2.5;   // nose follows the airflow (no sideslip)
@@ -301,9 +307,14 @@ G.Player = class {
     const lift = q * S * cl;
     const drag = q * S * (0.03 + this.gearPos * 0.025 + this.flaps * 0.03 + (this.airbrake ? 0.06 : 0));
     let fric = m * 9.81 * 0.015;
-    const braking = this.brakes || (this.throttle < 0.05 && v < 3 && this.mode !== 'trapped');
+    // throttle at idle on the ground = gentle braking, so the jet rolls to a stop
+    // instead of creeping forward forever on idle power
+    const idle = this.throttle < 0.05 && this.mode !== 'trapped';
+    const braking = this.brakes || idle;
     if (this.brakes) fric += m * 9.81 * 0.45;
+    else if (idle) fric += m * 9.81 * 0.06;
     let a = (this.thrust() - drag - fric * Math.sign(v)) / m;
+    if (idle && v < 0.5) a = Math.min(a, 0);
     if (this.mode === 'trapped') a = -26;
     if (braking && v < 0.5 && this.thrust() < m * 9.81 * 0.45) a = 0;
     this.groundSpeed = Math.max(0, v + a * dt);
@@ -418,6 +429,7 @@ G.Player = class {
   // ---------------- WEAPONS ----------------
   selectWeapon(k) {
     if (k !== 'gun' && !(this.stores[k] > 0)) { G.feed('No ' + G.WEAPONS[k].short + ' loaded', '#ff6060'); G.Audio.tone(200, 0.15); return; }
+    if (k !== this.selected && k !== 'gun') this.armT = 1.0;      // a new weapon takes a second to get ready
     this.selected = k;
     this.lock = null; this.irLock = null;
     G.feed(G.WEAPONS[k].name + ' selected', this.cfg.hudRGB);
@@ -443,18 +455,31 @@ G.Player = class {
       const d = to.length();
       const ang = Math.acos(G.clamp(to.normalize().dot(fwd), -1, 1)) / G.DEG;
       return { u, d, ang };
-    }).filter(o => o.d < this.radarRange(o.u) && o.ang < 75).sort((a, b) => a.ang - b.ang);
-    if (!list.length) { this.lock = null; G.feed('No targets in radar view', '#ffb02e'); return; }
+    }).filter(o => o.d < this.lockRange(o.u) && o.ang < 75).sort((a, b) => a.ang - b.ang);
+    if (!list.length) { this.lock = null; G.feed('No targets found - stealthy jets only show up when close', '#ffb02e'); return; }
     let idx = 0;
     if (this.lock) { const i = list.findIndex(o => o.u === this.lock); idx = (i + 1) % list.length; }
     this.lock = list[idx].u; this.lockTime = 0;
     G.Audio.lockTone(true);
   }
 
+  // How far your radar can see a target. It depends on how big the target looks on radar
+  // (its "rcs"): a MiG-29 shows up around 40 km, a stealthy J-20 only around 16 km.
   radarRange(u) {
-    const base = (this.radarRangeSetting || 80000) * (1 - this.damage.radar * 0.7);
-    return u.kind === 'air' ? base * Math.min(1, (u.signature || 1) * 1.2 + 0.25) : Math.min(base, 45000);
+    const setting = this.radarRangeSetting || 80000;
+    const health = 1 - this.damage.radar * 0.7;
+    if (u.kind !== 'air') return Math.min(setting, 45000) * health;
+    const rcs = u.rcs !== undefined ? u.rcs : 5;
+    return Math.min(setting, 40000 * Math.pow(rcs / 5, 0.25)) * health;
   }
+  // Close enough to spot with your eyes / the jet's heat sensor, even if it's stealthy
+  static get EYEBALL() { return 9000; }
+  // Can you see this enemy at all (radar or eyes)? Undetected enemies don't show on the HUD or map.
+  canSee(u) {
+    const d = u.pos.distanceTo(this.pos);
+    return d < Math.max(this.radarRange(u), u.kind === 'air' ? G.Player.EYEBALL : 0);
+  }
+  lockRange(u) { return Math.max(this.radarRange(u), u.kind === 'air' ? G.Player.EYEBALL : 0); }
 
   pressFire() {
     if (!this.alive || this.mode === 'dead') return;
@@ -464,6 +489,13 @@ G.Player = class {
     if (this.mode !== 'flying' && G.WEAPONS[this.selected].kind) { G.feed('Weapons are locked on the ground', '#ffb02e'); return; }
     const k = this.selected;
     if (!(this.stores[k] > 0)) { G.feed('Out of ' + G.WEAPONS[k].short, '#ff6060'); this.cycleWeapon(); return; }
+    // the next missile/bomb needs a moment to get ready (no more spamming!)
+    const wait = this.weaponWait();
+    if (wait > 0) {
+      if (!this.waitMsgT || this.t - this.waitMsgT > 0.6) { this.waitMsgT = this.t; G.feed(G.WEAPONS[k].short + ' getting ready... ' + wait.toFixed(1) + 's', '#ffb02e'); G.Audio.tone(220, 0.08, 0.06); }
+      return;
+    }
+    this.reload[k] = { aim9: 1.2, aim120: 2.0, gbu32: 1.5, gbu39: 1.0, agm88: 2.5, agm84: 2.5 }[k] || 1.5;
     const salvo = this.ripple ? 2 : 1;
     for (let s = 0; s < salvo; s++) {
       if (!(this.stores[k] > 0)) break;
@@ -479,7 +511,15 @@ G.Player = class {
     }
   }
 
+  // seconds until the selected weapon can fire again (0 = ready)
+  weaponWait() {
+    if (this.selected === 'gun') return Math.max(0, this.gunJam || 0);
+    return Math.max(0, this.armT || 0, (this.reload && this.reload[this.selected]) || 0);
+  }
+
   updateWeapons(dt, inp) {
+    this.armT = Math.max(0, (this.armT || 0) - dt);
+    for (const k in this.reload) this.reload[k] = Math.max(0, this.reload[k] - dt);
     // launch queued weapons once their bay door is open
     for (let i = this.queue.length - 1; i >= 0; i--) {
       const q = this.queue[i];
@@ -492,12 +532,23 @@ G.Player = class {
       let pos;
       if (q.vis) { pos = q.vis.mesh.getWorldPosition(new THREE.Vector3()); q.vis.mesh.visible = false; q.vis.mesh.parent && (q.vis.mesh.scale.setScalar(0.0001)); }
       else pos = new THREE.Vector3(q.bay === 'side' ? (q.side ? 2.4 : -2.4) : 0, -1.3, -0.6).applyQuaternion(this.quat).add(this.pos);
+      // VERY rare: the missile stays stuck on its launcher and never leaves
+      if (Math.random() < 0.01) { G.feed('MALFUNCTION: ' + G.WEAPONS[q.type].short + ' stuck on the launcher - didn\'t fire', '#ff9040'); G.Audio.tone(300, 0.25, 0.08, 'sawtooth'); continue; }
       G.Weapons.launch(q.type, this, pos, this.vel.clone(), q.target, q.bay);
       if (q.bay === 'main') this.bays.main.hold = Math.max(this.bays.main.hold, 1.0);
     }
     // ---- GUN ----
     this.gunTimer -= dt;
-    if (inp.fire && this.selected === 'gun' && this.masterArm && this.mode === 'flying' && (this.gunAmmo > 0 || this.cfg.unlimitedAmmo)) {
+    this.gunJam = Math.max(0, (this.gunJam || 0) - dt);
+    // rare gun jam: about 1 in 70 times you start shooting, it jams for 3 seconds
+    const startedFiring = inp.fire && !this.wasFiring && this.selected === 'gun' && this.mode === 'flying';
+    this.wasFiring = !!inp.fire;
+    if (startedFiring && this.gunJam <= 0 && (this.forceJam || Math.random() < 0.015)) {
+      this.forceJam = false;
+      this.gunJam = 3;
+      G.feed('GUN JAMMED! Clearing it... (3 seconds)', '#ff9040'); G.Audio.tone(180, 0.3, 0.1, 'sawtooth');
+    }
+    if (inp.fire && this.gunJam <= 0 && this.selected === 'gun' && this.masterArm && this.mode === 'flying' && (this.gunAmmo > 0 || this.cfg.unlimitedAmmo)) {
       this.bays.gun = Math.min(1.3, this.bays.gun + dt * 8);
       if (this.bays.gun > 0.9 && this.gunTimer <= 0) {
         this.gunTimer = 0.04;
@@ -511,7 +562,7 @@ G.Player = class {
       }
     }
     // ---- target lock timers ----
-    if (this.lock && (!this.lock.alive || this.lock.pos.distanceTo(this.pos) > this.radarRange(this.lock) * 1.1)) { this.lock = null; }
+    if (this.lock && (!this.lock.alive || this.lock.pos.distanceTo(this.pos) > this.lockRange(this.lock) * 1.1)) { this.lock = null; }
     if (this.lock) this.lockTime += dt;
     // Sidewinder seeker: growls when it sees a hot target
     if (this.selected === 'aim9' && this.mode === 'flying') {
@@ -566,7 +617,7 @@ G.Player = class {
       if (!u.alive) continue;
       const to = u.pos.clone().sub(this.pos); const d = to.length();
       const az = Math.atan2(to.clone().applyQuaternion(this.quat.clone().invert()).x, -to.clone().applyQuaternion(this.quat.clone().invert()).z) / G.DEG;
-      const range = u.team === 'blue' ? 120000 : this.radarRange(u);
+      const range = u.team === 'blue' ? 120000 : this.lockRange(u);
       if (d < range && Math.abs(az) < (this.radarAz || 60)) this.contacts.push({ u, d, az, alt: u.pos.y });
     }
     // RWR: who is looking at us / shooting at us?
@@ -747,5 +798,11 @@ G.Player = class {
     }
     P.hook.rotation.x = -this.hookPos * 0.6;
     P.hook.visible = this.hookPos > 0.02;
+    // canopy bubble lifts up and tilts back when opened
+    if (P.canopy && this.mode !== 'ejected') {
+      const o = this.canopyOpen;
+      P.canopy.position.set(0, 0.92 + o * 0.7, -4.5 + o * 0.6);
+      P.canopy.rotation.x = o * 0.35;
+    }
   }
 };

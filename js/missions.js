@@ -22,8 +22,9 @@ G.Missions = {
     'Tutorial 1: Flying Basics': 'Flight school, lesson 1. You start in the air. Learn to climb, dive, roll, turn, use the throttle and afterburner, go supersonic, change cameras, use the cockpit screens and autopilot, and fly through rings.\n\nFollow the green instruction box at the top of the screen. You can\'t get hurt, and if you crash you get put back in the sky.',
     'Tutorial 2: Weapons & Combat': 'Flight school, lesson 2. Learn Master Arm, radar lock, AMRAAMs, Sidewinders, the gun, bombs, how to beat a missile with flares, how to command your wingman, and finish with a real (easy) dogfight.\n\nYou can\'t get hurt in this lesson.',
     'Tutorial 3: Takeoff, Navigation & Landing': 'Flight school, lesson 3. Start on the runway: use checklists, set flaps, take off, raise the gear, navigate to waypoints with the map and compass, check fuel, fly home and LAND.\n\nYou can\'t get hurt in this lesson.',
+    'Tutorial 4: Emergencies & Damage': 'Flight school, lesson 4. Learn what to do when things go wrong: put out an engine fire, fly on one engine and restart it, deal with damaged controls and a fuel leak, clear a jammed gun, recover from a stall, feel a G-force blackout, and eject when the jet is lost.\n\nYou can\'t get hurt in this lesson.',
   },
-  TUTORIALS: ['Tutorial 1: Flying Basics', 'Tutorial 2: Weapons & Combat', 'Tutorial 3: Takeoff, Navigation & Landing'],
+  TUTORIALS: ['Tutorial 1: Flying Basics', 'Tutorial 2: Weapons & Combat', 'Tutorial 3: Takeoff, Navigation & Landing', 'Tutorial 4: Emergencies & Damage'],
 
   setup(cfg) {
     const m = { name: cfg.mission, objectives: [], waypoints: [], spawnedAir: false, done: false, kills: 0, t: 0 };
@@ -69,12 +70,40 @@ G.Missions = {
     return list;
   },
 
+  // A tight bomber "combat box": vees of 3, elements stacked up/down and stepped back.
+  // offsets: x = right, y = up, z = behind the leader (metres)
+  boxSlots(n) {
+    const vee = [[0, 0, 0], [-85, -15, 60], [85, 15, 60]];
+    const elem = [[0, 0, 0], [-200, 35, 150], [200, -35, 150], [0, -60, 300], [-400, 70, 300], [400, -70, 300], [-200, -25, 450], [200, 25, 450]];
+    const out = [];
+    for (let e = 0; out.length < n; e++) {
+      const E = elem[e % elem.length], back = Math.floor(e / elem.length) * 600;
+      for (const v of vee) if (out.length < n) out.push(new THREE.Vector3(E[0] + v[0], E[1] + v[1], E[2] + v[2] + back));
+    }
+    return out;
+  },
+  // spawn n bombers in a box around leadPos flying toward heading; opts(i) gives extra AIPlane options
+  spawnBomberBox(n, leadPos, heading, opts) {
+    const slots = this.boxSlots(n), group = [];
+    const fwd = new THREE.Vector3(Math.sin(heading * G.DEG), 0, -Math.cos(heading * G.DEG)), right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+    slots.forEach((s, i) => {
+      const p = leadPos.clone().addScaledVector(right, s.x).addScaledVector(fwd, -s.z);
+      p.y += s.y;
+      group.push(new G.AIPlane(Object.assign({ role: 'bomber', pos: p, heading, group, gslot: s }, opts(i))));
+    });
+    return group;
+  },
+
   spawnWingmen(cfg) {
     const P = G.player;
     const slots = [{ x: 45, y: 0, z: 35 }, { x: -45, y: 0, z: 35 }, { x: 90, y: 0, z: 70 }];
     for (let i = 0; i < cfg.wingmen; i++) {
       const s = slots[i];
       const p = new THREE.Vector3(s.x, s.y + 60, s.z + 900).applyQuaternion(P.quat).add(P.pos);
+      // never start inside a hill: be well above the highest ground around the spawn point
+      let gMax = 0;
+      for (const [ox, oz] of [[0, 0], [400, 0], [-400, 0], [0, 400], [0, -400]]) gMax = Math.max(gMax, G.groundHeight(p.x + ox, p.z + oz));
+      p.y = Math.max(p.y, gMax + 300);
       const w = new G.AIPlane({ type: 'F-22 Raptor', team: 'blue', role: 'wingman', skill: cfg.wingSkillN, pos: p, heading: P.heading, speed: P.speed + 30, slot: s, callsign: 'Raptor ' + (i + 2), ammoMult: 1 });
       if (G.mission && G.mission.tutorial) w.wingMode = 'form';     // in lessons he waits for your orders
     }
@@ -97,7 +126,10 @@ G.Missions = {
 
   // called once the player is in the air (after takeoff)
   common(m, cfg) {
-    if (!m.wingmenSpawned && this.airborne() && G.Game.missionTime > 1) {
+    // wingmen join once you're safely up (not the instant your wheels leave the ground)
+    const P0 = G.player, agl0 = P0 ? P0.pos.y - G.groundHeight(P0.pos.x, P0.pos.z) : 0;
+    if (this.airborne() && m.airT === undefined) m.airT = G.Game.missionTime;
+    if (!m.wingmenSpawned && this.airborne() && G.Game.missionTime > 1 && (agl0 > 250 || G.Game.missionTime - m.airT > 20)) {
       m.wingmenSpawned = true;
       if (!['Takeoff Training', 'Landing Training', 'Ring Race'].includes(cfg.mission)) this.spawnWingmen(cfg);
     }
@@ -126,12 +158,8 @@ G.Missions = {
     m.objectives.push({ text: `Shoot down all ${nb} bombers` }, { text: `Destroy the ${ne} escort fighters (bonus)` });
     const dir = m.T.clone().sub(m.home).setY(0).normalize();
     const start = m.home.clone().addScaledVector(dir, 42000);
-    const bombers = [];
-    for (let i = 0; i < nb; i++) {
-      const p = start.clone().add(new THREE.Vector3((i % 4 - 1.5) * 300, 4500 + Math.floor(i / 4) * 200, Math.floor(i / 4) * 400));
-      bombers.push(new G.AIPlane({ role: 'bomber', bomberKind: cfg.bomberType, team: 'red', pos: p, heading: G.headingOf(dir.clone().negate()), route: [m.home.clone().setY(4500)],
-        onArrive: (b) => { if (b.arrived) return; b.arrived = true; b.dropBombs(8); setTimeout(() => G.Game.fail('A bomber hit your base!'), 2500); } }));
-    }
+    const bombers = this.spawnBomberBox(nb, start.clone().setY(4500), G.headingOf(dir.clone().negate()), () => ({ bomberKind: cfg.bomberType, team: 'red', route: [m.home.clone().setY(4500)],
+      onArrive: (b) => { if (b.arrived) return; b.arrived = true; b.dropBombs(8); setTimeout(() => G.Game.fail('A bomber hit your base!'), 2500); } }));
     m.bombers = bombers;
     this.spawnFighters(cfg, ne, start, m.home, { route: [m.home.clone().setY(5000)] });
     m.waypoints.push({ name: 'BOMBERS', pos: start.clone().setY(4500) });
@@ -157,15 +185,12 @@ G.Missions = {
       this.common(m, cfg);
       if (!m.bombers && this.airborne() && G.Game.missionTime > 2) {
         const P = G.player;
-        m.bombers = [];
         const back = P.fwd.setY(0).normalize();
-        for (let i = 0; i < nb; i++) {
-          const p = P.pos.clone().addScaledVector(back, -1500 - Math.floor(i / 2) * 300).add(new THREE.Vector3((i % 2 ? 1 : -1) * 250, 0, 0));
-          p.y = Math.max(3500, G.groundHeight(p.x, p.z) + 1500);
-          m.bombers.push(new G.AIPlane({ role: 'bomber', bomberKind: cfg.bomberType, team: 'blue', pos: p, heading: G.headingOf(m.T.clone().sub(p)), callsign: 'Hammer ' + (i + 1),
-            route: [m.T.clone().setY(3500), m.home.clone().setY(3500)],
-            onArrive: (b, idx) => { if (idx === 0 && !b.bombed) { b.bombed = true; b.dropBombs(6); setTimeout(() => { for (const u of G.units) if (u.team === 'red' && u.kind === 'ground' && u.alive && u.pos.distanceTo(m.T) < 600) u.damageBy(999, b); }, 6000); } } }));
-        }
+        const lp = P.pos.clone().addScaledVector(back, -1500);
+        lp.y = Math.max(3500, G.groundHeight(lp.x, lp.z) + 1500);
+        m.bombers = this.spawnBomberBox(nb, lp, G.headingOf(m.T.clone().sub(lp)), (i) => ({ bomberKind: cfg.bomberType, team: 'blue', callsign: 'Hammer ' + (i + 1),
+          route: [m.T.clone().setY(3500), m.home.clone().setY(3500)],
+          onArrive: (b, idx) => { if (idx === 0 && !b.bombed) { b.bombed = true; b.dropBombs(6); setTimeout(() => { for (const u of G.units) if (u.team === 'red' && u.kind === 'ground' && u.alive && u.pos.distanceTo(m.T) < 600) u.damageBy(999, b); }, 6000); } } }));
         G.radio('HAMMER 1', 'Hammer flight is with you, Raptor. Keep those fighters off us!');
         m.waveT = 25;
       }
@@ -261,11 +286,9 @@ G.Missions = {
         const start = m.home.clone().add(new THREE.Vector3(Math.cos(a) * 30000, 0, Math.sin(a) * 30000));
         this.spawnFighters(cfg, cfg.enemyCount, start, m.home, { route: [m.home.clone().setY(4000)] });
         const nb = Math.max(1, Math.floor(cfg.bombers / 2));
-        for (let i = 0; i < nb; i++) {
-          const p = start.clone().add(new THREE.Vector3(i * 300, 4500, 0));
-          new G.AIPlane({ role: 'bomber', bomberKind: cfg.bomberType, team: 'red', pos: p, heading: G.headingOf(m.home.clone().sub(p)), route: [m.home.clone().setY(4500)],
-            onArrive: (b) => { if (b.arrived) return; b.arrived = true; b.dropBombs(6); m.baseHP -= 35; G.feed('BASE HIT! ' + Math.max(0, m.baseHP) + '% left', '#ff4040'); if (m.baseHP <= 0) setTimeout(() => G.Game.fail('Your base was destroyed.'), 2000); } });
-        }
+        const bp = start.clone().setY(start.y + 4500);
+        this.spawnBomberBox(nb, bp, G.headingOf(m.home.clone().sub(bp)), () => ({ bomberKind: cfg.bomberType, team: 'red', route: [m.home.clone().setY(4500)],
+          onArrive: (b) => { if (b.arrived) return; b.arrived = true; b.dropBombs(6); m.baseHP -= 35; G.feed('BASE HIT! ' + Math.max(0, m.baseHP) + '% left', '#ff4040'); if (m.baseHP <= 0) setTimeout(() => G.Game.fail('Your base was destroyed.'), 2000); } }));
         G.bigMessage('WAVE ' + m.wave, 3);
         G.radio('TOWER', `Wave ${m.wave} incoming from bearing ${Math.round(G.headingOf(start.clone().sub(m.home)))}!`);
       }
@@ -464,8 +487,10 @@ G.Missions = {
         G.Tutorial.show(m.stepI + 1, steps.length, typeof s.text === 'function' ? s.text(m) : s.text);
       }
       m.stepT += dt;
+      if (s.coach) this.coach(m, s.coach, dt);
       if (m.stepT > (s.minTime || 0.5) && s.check(m, dt)) {
         m.objectives[m.stepI].done = true;
+        G.Audio.hush();                      // step done: stop the old instructions right away
         if (s.end) s.end(m);
         m.stepI++;
         G.Audio.tone(880, 0.12, 0.1, 'sine'); setTimeout(() => G.Audio.tone(1320, 0.18, 0.1, 'sine'), 120);
@@ -486,6 +511,68 @@ G.Missions = {
       P.blackout = 0; P.gloc = 0;
       P.placeInAir(p, P.heading, 220);
     };
+  },
+
+  // ---------------------------------------------------------------------
+  //  LANDING COACH: watches what you're doing and tells you the next thing
+  //  to fix, about twice a second (turn, too high, too low, gear, flare...)
+  // ---------------------------------------------------------------------
+  coach(m, mode, dt) {
+    m.coachT = (m.coachT || 0) - dt;
+    if (m.coachT > 0) return;
+    m.coachT = 0.4;
+    const P = G.player, b = G.base, K = this.K;
+    const kt = Math.round(P.speed * G.KTS);
+    const fa = (v) => G.HUD.fmtAlt(v) + ' ' + G.HUD.altUnit();
+    let key, msg, stats;
+    if (mode === 'approach') {
+      const w = m.waypoints[0];
+      if (!w) return;
+      const to = w.pos.clone().sub(P.pos);
+      const d = Math.hypot(to.x, to.z);
+      const turn = ((G.headingOf(to) - P.heading + 540) % 360) - 180;     // + = target is to the right
+      if (Math.abs(turn) > 15) { key = turn > 0 ? 'R' : 'L'; msg = `Turn <b>${turn > 0 ? 'RIGHT' : 'LEFT'}</b> toward the APPROACH marker: bank with ${K(turn > 0 ? 'D' : 'A')} and pull ${K('S')}. Level the wings when the cyan diamond is straight ahead.`; }
+      else if (P.pos.y - w.pos.y > 300) { key = 'down'; msg = `On course! Now come down to about ${fa(w.pos.y - b.h)} above the runway: nose down a little (${K('W')}) and take some throttle off (${K('F')}).`; }
+      else if (w.pos.y - P.pos.y > 200) { key = 'up'; msg = `A bit low. Climb gently (${K('S')}) toward the APPROACH marker.`; }
+      else if (kt > 280) { key = 'fast'; msg = `Good line! Slow down to about 250 knots: throttle back (${K('F')}).`; }
+      else { key = 'ok'; msg = `<b>Good!</b> Keep flying straight at the APPROACH marker.`; }
+      stats = `To marker ${(d / 1000).toFixed(1)} km · Speed ${kt} kt`;
+    } else {
+      const touch = b.approach.touch;
+      const dz = P.pos.z - touch.z;            // + = still before the touchdown spot (runway is ahead, north)
+      const dx = P.pos.x - touch.x;            // + = you're right of the runway centerline
+      const alt = P.pos.y - b.h - G.GEAR_H;    // height above the runway
+      const wantAlt = Math.max(0, dz) * Math.tan(3 * G.DEG);   // a gentle 3 degree slope down to the runway
+      if (P.mode === 'ground' || P.mode === 'trapped') {
+        if (P.speed > 1) { key = 'roll'; msg = `<b>TOUCHDOWN!</b> Throttle to idle (${K('F')}) and HOLD ${K('Z')} for the brakes. Steer straight with ${K('Q')} / ${K('E')}.`; }
+        else { key = 'stop'; msg = '<b>Stopped. Great landing!</b>'; }
+        stats = `Speed ${kt} kt`;
+      } else if (dz < -250) {
+        key = 'go'; msg = `You flew past the landing spot. <b>GO AROUND:</b> full throttle (${K('R')}), climb (${K('S')}), then turn around and come back in from the south.`;
+        stats = `Height ${fa(alt)} · Speed ${kt} kt`;
+      } else {
+        const err = alt - wantAlt;
+        const sink = -P.vel.y;
+        const hdg = ((P.heading + 540) % 360) - 180;                         // 0 = pointing straight up the runway
+        // which way to point to slide back onto the centerline (steers harder the further off you are)
+        const wantHdg = G.clamp(-dx / Math.max(dz, 600) / G.DEG * 2.5, -30, 30);
+        const turn = wantHdg - hdg;                                          // + = turn right
+        const side = Math.abs(dx) > 40 ? ` You're ${fa(Math.abs(dx)).replace(' FT', ' feet').replace(' M', ' meters')} ${dx > 0 ? 'RIGHT' : 'LEFT'} of the runway.` : '';
+        if (alt < 12 && dz < 1500) { key = 'flare'; msg = `<b>FLARE!</b> Raise the nose just a little (${K('S')}) and pull the throttle to idle (${K('F')}). Let it settle onto the runway.`; }
+        else if (sink > 12 && alt < 300) { key = 'sink'; msg = `<b>Coming down too fast!</b> Pull back gently (${K('S')}) and add a little throttle (${K('R')}).`; }
+        else if (!P.gear && dz < 9000) { key = 'gear'; msg = `Lower the landing <b>GEAR</b> now: press ${K('G')}.`; }
+        else if (Math.abs(turn) > 6 && dz > 400) { key = turn > 0 ? 'R' : 'L'; msg = `Line up with the runway: turn a little <b>${turn > 0 ? 'RIGHT' : 'LEFT'}</b> (bank with ${K(turn > 0 ? 'D' : 'A')}, then level the wings).${side}`; }
+        else if (err > 50) { key = 'high'; msg = `<b>Too HIGH.</b> Push the nose down a little (${K('W')}) and pull back some throttle (${K('F')}).`; }
+        else if (err < -35) { key = 'low'; msg = `<b>Too LOW.</b> Raise the nose a little (${K('S')}) and add throttle (${K('R')}).`; }
+        else if (kt > 190) { key = 'fast'; msg = `<b>Too FAST</b> (${kt} kt). Throttle back (${K('F')}) and open the speed brake (${K('B')}).`; }
+        else if (P.flaps < 1) { key = 'flaps'; msg = `Set the <b>FLAPS</b> to FULL: press ${K('K')} until the switch says FULL.`; }
+        else if (kt < 130) { key = 'slow'; msg = `<b>Too SLOW</b> (${kt} kt). Add throttle (${K('R')}) so you don't stall.`; }
+        else { key = 'good'; msg = `<b>Looking good!</b> Keep the runway in the middle of the HUD and keep coming down slowly. Aim for about 150 knots.`; }
+        stats = `To runway ${(Math.max(0, dz) / 1000).toFixed(1)} km · Height ${fa(alt)} (aim ${fa(wantAlt)}) · Speed ${kt} kt`;
+      }
+    }
+    G.Tutorial.coach(msg, stats, key !== m.coachKey);
+    m.coachKey = key;
   },
 
   // things the tutorial arrow can point at
@@ -509,7 +596,9 @@ G.Missions = {
   },
   drone(dist, cruise = 180, type = 'Attack Drones') {
     const { p, f } = this.aheadPoint(dist);
-    return new G.AIPlane({ type, team: 'red', skill: 0, pos: p, heading: G.headingOf(f), passive: true, harmless: true, cruise, route: [p.clone().addScaledVector(f, 80000)], callsign: 'Target Drone' });
+    const d = new G.AIPlane({ type, team: 'red', skill: 0, pos: p, heading: G.headingOf(f), passive: true, harmless: true, cruise, route: [p.clone().addScaledVector(f, 80000)], callsign: 'Target Drone' });
+    d.rcs = 5;    // training drones carry a radar reflector so they're easy to find
+    return d;
   },
   restock(k, n) { const P = G.player; P.stores[k] = Math.max(P.stores[k] || 0, n); },
   removeUnit(u) { if (!u) return; u.alive = false; u.removed = true; u.mesh.visible = false; G.scene.remove(u.mesh); },
@@ -668,16 +757,67 @@ G.Missions = {
         text: `Always watch your fuel! On the <b>right screen</b> click <b>MENU</b>, then <b>FUEL</b>. The orange line is <b>BINGO</b>: when your fuel gets there, it's time to go home.` },
       { goal: 'Navigate home: click TCN', check: () => !!G.Game.homeWP, point: this.btn('TCN'),
         text: `Let's go home. Click the <b>TCN</b> button (it means "navigate home") on the keypad between the top screens. (<b>COM1</b> calls the tower and works too.)` },
-      { goal: 'Fly to the approach point', start: () => { setWP('APPROACH', above(base.pos.x, base.pos.z + base.len / 2 + 9000, 500)); G.Game.homeWP = null; }, check: () => reached(1200),
+      { goal: 'Fly to the approach point', coach: 'approach', start: () => { setWP('APPROACH', above(base.pos.x, base.pos.z + base.len / 2 + 9000, 500)); G.Game.homeWP = null; }, check: () => reached(1200),
         text: `To land, you come in from the south, lined up with the runway. Fly to the <b>APPROACH</b> point. You can set the A/P to help.` },
-      { goal: 'Slow below 200 knots', start: () => setWP('RUNWAY', base.approach.touch.clone()), check: () => P().speed * G.KTS < 200,
+      { goal: 'Slow below 200 knots', coach: 'landing', start: () => setWP('RUNWAY', base.approach.touch.clone()), check: () => P().speed * G.KTS < 200,
         text: `Turn toward the <b>RUNWAY</b> marker and slow down below <b>200 knots</b>: throttle back with ${K('F')} and use the speed brake ${K('B')}.` },
-      { goal: 'Gear DOWN (G) and FULL flaps (K)', check: () => P().gear && P().flaps === 1,
+      { goal: 'Gear DOWN (G) and FULL flaps (K)', coach: 'landing', check: () => P().gear && P().flaps === 1,
         text: `Press ${K('G')} for <b>gear down</b> (3 green lights on the left of the panel) and ${K('K')} until flaps are <b>FULL</b>.` },
-      { goal: 'Land and stop on the runway', check: () => P().mode === 'ground' && base.onRunway(P().pos.x, P().pos.z) && P().speed < 1,
+      { goal: 'Land and stop on the runway', coach: 'landing', check: () => P().mode === 'ground' && base.onRunway(P().pos.x, P().pos.z) && P().speed < 1,
         text: `Line up with the runway and come down slowly. Aim for about <b>150 knots</b> and a gentle descent. After touchdown pull the throttle back (${K('F')}) and hold ${K('Z')} for <b>brakes</b>.` },
       { goal: 'Open the canopy', check: () => P().canopyTarget > 0, point: this.btn('CANOPY'),
         text: `You made it! Open the canopy: look down to the right (right mouse drag, or hold ${K('SHIFT')} and slide), then click the <b>CANOPY</b> switch on the side console. The arrow shows where to look.` },
+    ]);
+  },
+
+  // -------------------- TUTORIAL 4: EMERGENCIES & DAMAGE --------------------
+  m_TutorialEmergenciesDamage(m, cfg) {
+    const K = this.K, P = () => G.player;
+    m.doneText = 'You can handle emergencies like a real fighter pilot!';
+    m.ejectWins = true;              // ejecting at the end of this lesson counts as passing
+    const anyPage = (pg) => G.Cockpit.mfds.some(s => s.page === pg);
+    this.tutorial(m, cfg, [
+      { goal: 'Get ready for emergencies', minTime: 7, check: () => true,
+        text: `Real jets break, and enemies can hit you. In this lesson you'll practice what to do when things go wrong: <b>engine fire</b>, flying on one engine, <b>damaged controls</b>, a <b>fuel leak</b>, a <b>gun jam</b>, a <b>stall</b>, <b>blacking out</b> from G-force, and <b>ejecting</b>. Don't worry, you can't get hurt here.` },
+
+      { goal: 'Put out the engine fire', start: () => { P().engFire[0] = true; P().hp = 100; },
+        check: () => !P().engFire[0], point: this.btn('fireL'),
+        text: `<b>ENGINE FIRE!</b> Your <b>LEFT engine</b> is burning: the <b>L FIRE</b> light is flashing, the screen says ENGINE FIRE and smoke is pouring out. Put it out fast: click the flashing <b>L FIRE</b> light (the yellow arrow shows it). It fires the extinguisher. (You can also use MENU, ENG, FIRE EXT.)` },
+
+      { goal: 'Restart the left engine (ENG L)', start: () => { P().engOn[0] = false; },
+        check: () => P().engOn[0] && P().engRPM[0] > 0.9, point: this.btn('ENG L'),
+        text: `The fire is out, but putting it out also <b>shut that engine OFF</b>. You're flying on <b>one engine</b> now, with only half the power. Keep your speed up with more throttle (${K('R')}). Now restart it: flip the <b>ENG L</b> switch on the left side console (look down to the left). It takes a few seconds to spin back up.` },
+
+      { goal: 'Check damage: MENU, then DMG', start: () => { P().damage.hyd = 0.75; },
+        check: () => anyPage('DMG') && m.stepT > 2, point: this.pageVia(0, 'DMG'),
+        end: () => { P().damage.hyd = 0; G.feed('(Hydraulics repaired for the rest of the lesson)', '#9bb3d0'); },
+        text: `You took a hit in the <b>HYDRAULICS</b>, the fluid that moves your controls. Try rolling (${K('A')} / ${K('D')}): it's <b>slow and heavy</b> now! When something's broken, check the <b>DAMAGE</b> page: on the left screen click <b>MENU</b>, then <b>DMG</b>. Red = broken, yellow = damaged.` },
+
+      { goal: 'Fuel leak: check FUEL, then go home (TCN)', start: () => { P().damage.fuel = 0.8; m.sawFuel = false; G.Game.homeWP = null; },
+        check: () => { if (anyPage('FUEL')) m.sawFuel = true; return m.sawFuel && !!G.Game.homeWP; },
+        point: () => (!m.sawFuel ? this.pageVia(2, 'FUEL')() : this.btn('TCN')()),
+        end: () => { P().damage.fuel = 0; G.Game.homeWP = null; },
+        text: `<b>FUEL LEAK!</b> A hole in a fuel tank means you're losing fuel fast. Open the <b>FUEL</b> page (right screen: <b>MENU</b>, then <b>FUEL</b>) and look at the fuel going down. With a leak you must head home: click the <b>TCN</b> button to point the HUD toward your base.` },
+
+      { goal: 'Gun jam: wait, then shoot the drone', start: (m) => { m.d = this.drone(2500, 150); P().forceJam = true; P().masterArm = true; },
+        check: () => { if (P().gunAmmo < 100) P().gunAmmo = 480; return m.d && !m.d.alive; },
+        text: `Weapons can <b>malfunction</b>. Press ${K('1')} for the <b>GUN</b>, get behind the target drone ahead and <b>HOLD</b> ${K('SPACE')}. Your gun is going to <b>JAM</b>! When it does, the HUD says JAMMED. Wait the 3 seconds for it to clear, then shoot again.` },
+
+      { goal: 'Stall, then recover', start: () => { m.sawStall = false; },
+        minTime: 3, check: () => { if (P().stalled && P().speed * G.KTS < 200) m.sawStall = true; return m.sawStall && !P().stalled && P().speed * G.KTS > 250; },
+        text: `<b>STALL:</b> fly too slow with the nose too high and the wings stop lifting, so the jet starts to fall. Try it safely: pull the throttle to <b>idle</b> (${K('F')}) and hold the nose <b>up</b> (${K('S')}) until <b>STALL</b> flashes. Then <b>RECOVER</b>: push the nose <b>down</b> (${K('W')}) and go <b>full throttle</b> (${K('R')}) until you're faster than <b>250 knots</b>.` },
+
+      { goal: 'Feel a G-force blackout', start: () => { m.sawDark = false; P().throttle = 1; if (P().speed < 220) P().vel.setLength(240); },
+        check: () => { if (P().blackout > 0.35) m.sawDark = true; return m.sawDark && P().blackout < 0.05 && P().gloc <= 0; },
+        text: `<b>G-FORCE:</b> pulling really hard pushes the blood out of your head. Go fast, then pull back <b>hard</b> (${K('S')}) and keep pulling. Watch the screen get <b>dark</b> around the edges, which means you're about to black out! <b>Let go</b> before it goes completely black. (If you do pass out, you'll wake up in a few seconds.)` },
+
+      { goal: 'EJECT! (click the handle twice)', start: () => {
+          const p = P(); p.hp = 22; p.damage.engR = 0.8; p.damage.wings = 0.5; p.engFire[1] = false;
+          G.Cam.setMode('cockpit');
+          G.bigMessage('YOU\'VE BEEN HIT!', 2.5, '#ff4040'); G.Audio.explosion(200);
+        },
+        check: () => P().mode === 'ejected', point: this.btn('EJECT'),
+        text: `<b>You've been hit HARD!</b> Smoke, warning lights, a damaged engine and wing. When a jet is going down and can't be saved, the pilot <b>EJECTS</b>. Look down (right mouse drag, or ${K('SHIFT')} + slide) and find the <b>yellow-and-black EJECT handle</b> between your knees. Click it <b>twice</b>. The seat rockets you out and a parachute opens!` },
     ]);
   },
 };

@@ -32,7 +32,9 @@ G.Cockpit = {
     this.flirImage.width = this.flirImage.height = 192;
     this.flirCtx = this.flirImage.getContext('2d');
     this.flirData = this.flirCtx.createImageData(192, 192);
-    this.setupMouse();
+    // only hook up the mouse ONCE. (It used to be added again every mission, so one
+    // click counted 2, 3, 4... times and switches flipped ON then straight back OFF.)
+    if (!this.mouseReady) { this.setupMouse(); this.mouseReady = true; }
   },
 
   mat(color, o = {}) { return new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.85, metalness: 0.1 }, o)); },
@@ -53,16 +55,23 @@ G.Cockpit = {
   },
 
   // makes a clickable button
-  addButton(parent, { x, y, z = 0.008, w = 0.03, h = 0.022, d = 0.012, text, color, bg, tip, tipFn, action, mesh, name, highlight }) {
+  addButton(parent, { x, y, z = 0.008, w = 0.03, h = 0.022, d = 0.012, text, color, bg, tip, tipFn, action, mesh, name, highlight, isOn }) {
     let m = mesh;
+    let led = null;
     if (!m) {
       const side = this.mat(0x2a2d31);
       const front = text ? new THREE.MeshStandardMaterial({ map: this.label(text, color, bg), roughness: 0.6, emissive: 0xffffff, emissiveMap: this.label(text, color, bg), emissiveIntensity: 0.05 }) : this.mat(0x3a3e43);
       m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [side, side, side, side, front, side]);
       m.position.set(x, y, z);
+      // on/off light in the top corner of toggle buttons: green = ON, dark = OFF
+      if (isOn) {
+        led = new THREE.Mesh(new THREE.CircleGeometry(0.0034, 12), new THREE.MeshBasicMaterial({ color: 0x0a1a0a }));
+        led.position.set(w / 2 - 0.0055, h / 2 - 0.0055, d / 2 + 0.0006);
+        m.add(led);
+      }
     }
     parent.add(m);
-    const b = { mesh: m, tip, tipFn, action, front: m.material[4] || null, highlight };
+    const b = { mesh: m, tip, tipFn, action, front: m.material[4] || null, highlight, isOn, led, ledOn: null };
     m.userData.button = b;
     this.buttons.push(b);
     if (name || text) this.named[name || text] = b;      // so the tutorial can point at it
@@ -102,24 +111,26 @@ G.Cockpit = {
     const pm = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.5), panelMat);
     panel.add(pm);
     // tub below / around
-    const tub = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.5, 0.9), darkMat);
+    const tub = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.5, 0.9), darkMat);
     tub.position.set(0, -0.78, -0.35); g.add(tub);
     // solid cockpit walls (two-sided so you can't see through them from inside)
     const wallMat = this.mat(0x30343a, { roughness: 0.95, side: THREE.DoubleSide });
     const wall = (w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat); m.position.set(x, y, z); g.add(m); return m; };
     for (const s of [-1, 1]) {
       wall(0.04, 0.82, 1.7, s * 0.565, -0.63, -0.1);         // side walls from the floor up to the canopy rail
-      wall(0.1, 0.55, 0.12, s * 0.52, -0.36, -0.66);          // front corners beside the panel
-      wall(0.08, 0.22, 1.6, s * 0.51, -0.34, -0.1);           // padding between console and rail
+      wall(0.085, 0.55, 0.12, s * 0.5275, -0.36, -0.66);        // front corners beside the panel
+      // padding between console and rail. Its top and bottom sit slightly INSIDE the rail and
+      // console, never exactly on them (two surfaces in the same spot flicker grey while flying)
+      wall(0.06, 0.18, 1.6, s * 0.51, -0.35, -0.1);
     }
     wall(1.16, 0.04, 1.8, 0, -1.0, -0.1);                     // floor
     wall(1.16, 0.85, 0.04, 0, -0.6, 0.74);                    // back wall behind the seat
-    wall(0.96, 0.45, 0.04, 0, -0.75, -0.63);                  // under the instrument panel
+    wall(0.95, 0.45, 0.04, 0, -0.75, -0.63);                  // under the instrument panel
     // ejection seat: headrest and back (you see it when you look behind you)
     const seatMat = this.mat(0x22252a, { roughness: 1 });
     const head = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.32, 0.12), seatMat); head.position.set(0, 0.05, 0.32); g.add(head);
     const back = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.7, 0.14), seatMat); back.position.set(0, -0.45, 0.36); g.add(back);
-    for (const s of [-1, 1]) { const rail = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.0, 0.06), this.mat(0x555a60)); rail.position.set(s * 0.25, -0.3, 0.34); g.add(rail); }
+    for (const s of [-1, 1]) { const rail = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.0, 0.06), this.mat(0x555a60)); rail.position.set(s * 0.256, -0.3, 0.34); g.add(rail); }
 
     // ---- the 3 MFDs with 20 buttons each ----
     const mfdPos = [[-0.245, 0.065], [0, -0.13], [0.245, 0.065]];
@@ -163,7 +174,7 @@ G.Cockpit = {
       ['A/P', 'A/P = AUTOPILOT: the jet flies itself straight and level (move the stick to turn it off)', () => G.Game.setAutopilot('level')],
       ['ALT', 'ALT = ALTITUDE HOLD: keeps your height, you can still turn', () => G.Game.setAutopilot('alt')],
       ['HDG', 'HDG = HEADING HOLD: keeps flying the same direction', () => G.Game.setAutopilot('hdg')],
-      ['IFF', 'IFF = show FRIENDLY planes on the radar (on/off)', () => { for (const m of this.mfds) m.iff = !m.iff; this.ufc('IFF ' + (this.mfds[0].iff ? 'ON' : 'OFF')); }],
+      ['IFF', 'IFF = show FRIENDLY planes on the radar (on/off)', () => { for (const m of this.mfds) m.iff = !m.iff; G.feed('IFF ' + (this.mfds[0].iff ? 'ON - friendly planes show on radar' : 'OFF'), '#36e8ff'); }],
       ['TCN', 'TCN = NAVIGATE HOME: points the HUD diamond at your base', () => { G.Game.setWaypointHome(); this.ufc('TCN HOME'); }],
       ['ECM', 'ECM = JAMMER: makes radar missiles miss more, but enemies can see you (on/off)', () => G.Game.toggleECM()],
       ['NVG', 'NVG = NIGHT VISION goggles (on/off)', () => G.Game.toggleNVG()],
@@ -171,8 +182,14 @@ G.Cockpit = {
       ['COM2', 'COM2 = RADIO your wingmen (changes their orders)', () => G.Game.wingCommand('cycle')],
       ['BRT', 'BRT = HUD BRIGHTNESS and color', () => G.HUD.cycleBrightness()],
     ];
+    // keypad buttons that stay ON get a green light while they're on
+    const ufcOn = {
+      'A/P': () => G.player.autopilot === 'level', ALT: () => G.player.autopilot === 'alt', HDG: () => G.player.autopilot === 'hdg',
+      IFF: () => !!this.mfds[0].iff, ECM: () => !!G.player.ecm, NVG: () => !!G.Game.nvg,
+    };
     ufcBtns.forEach(([t, tip, act], i) => {
-      this.addButton(panel, { x: -0.08 + (i % 5) * 0.04, y: i < 5 ? 0.115 : 0.08, z: 0.01, w: 0.034, h: 0.026, text: t, tip, action: () => { act(); if (!['IFF', 'TCN'].includes(t)) this.ufc(t); } });
+      this.addButton(panel, { x: -0.08 + (i % 5) * 0.04, y: i < 5 ? 0.115 : 0.08, z: 0.01, w: 0.034, h: 0.026, text: t, tip, isOn: ufcOn[t],
+        action: () => { act(); if (ufcOn[t]) this.ufc(t + (ufcOn[t]() ? ' ON' : ' OFF')); else if (t !== 'TCN') this.ufc(t); } });
     });
 
     // ---- left side strip: arm, jettison, gear, flaps, hook ----
@@ -239,7 +256,7 @@ G.Cockpit = {
       const m = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.025, 0.01), [this.mat(0x222), this.mat(0x222), this.mat(0x222), this.mat(0x222),
         new THREE.MeshBasicMaterial({ map: this.label(text, '#000', color, 128, 64), color: 0x333333 }), this.mat(0x222)]);
       m.position.set(x, y, 0.008);
-      const b = this.addButton(panel, { mesh: m, tip, action: action || (() => {}) });
+      const b = this.addButton(panel, { mesh: m, tip, action: action || (() => {}), name: key });
       this.lights[key] = { mesh: m, on: false };
       return b;
     };
@@ -254,11 +271,11 @@ G.Cockpit = {
     const rwr = new THREE.Mesh(new THREE.CircleGeometry(0.042, 24), new THREE.MeshBasicMaterial({ map: this.rwrTex }));
     rwr.position.set(R, 0.0, 0.006); panel.add(rwr);
     this.addButton(panel, { mesh: rwr, tip: 'RADAR WARNING scope: shows enemies aiming at you (M = missile). Click to show it big on the right screen', action: () => (this.mfds[2].page = 'RWR') });
-    this.switches.push(sw(panel, R - 0.029, -0.1, 'LIGHTS', 'Outside lights on the jet (on/off)', () => { G.player.lightsOn = !G.player.lightsOn; }, () => G.player.lightsOn, null, 0.056));
+    this.switches.push(sw(panel, R - 0.029, -0.1, 'LIGHTS', 'Outside lights on the jet (on/off)', () => { G.player.lightsOn = !G.player.lightsOn; G.feed('Outside lights ' + (G.player.lightsOn ? 'ON' : 'OFF'), '#36e8ff'); }, () => G.player.lightsOn, null, 0.056));
     this.switches.push(sw(panel, R + 0.029, -0.1, 'SPD BRK', 'SPEED BRAKE: slows you down fast (or press B)', () => G.Game.toggleAirbrake(), () => G.player.airbrake,
       () => (G.player.airbrake ? ['OUT', '#3dff6e'] : ['IN', '#cccccc']), 0.056));
     this.addButton(panel, { x: R, y: -0.172, w: 0.07, h: 0.028, text: 'FLARE', color: '#fff', bg: '#a02020', tip: 'FLARES: fool enemy missiles (or press X)', action: () => G.player.dropFlares() });
-    this.addButton(panel, { x: R, y: -0.215, w: 0.07, h: 0.028, text: 'BAY', color: '#111', bg: '#c8c8c8', tip: 'WEAPON BAY DOORS: open / close (or press O)', action: () => G.Game.toggleBay() });
+    this.addButton(panel, { x: R, y: -0.215, w: 0.07, h: 0.028, text: 'BAY', color: '#111', bg: '#c8c8c8', tip: 'WEAPON BAY DOORS: open / close (or press O). Green light = held open', isOn: () => !!G.player.bays.manual, action: () => G.Game.toggleBay() });
 
     // ---- standby instruments (little round gauges) ----
     this.gauges = [];
@@ -279,22 +296,28 @@ G.Cockpit = {
     for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.23, 0.01), hudFrame); p.position.set(s * 0.155, 0.06, -0.62); g.add(p); }
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.22), new THREE.MeshBasicMaterial({ color: 0x80ffb0, transparent: true, opacity: 0.05, depthWrite: false }));
     glass.position.set(0, 0.06, -0.62); g.add(glass);
-    const hudTop = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.012, 0.03), hudFrame); hudTop.position.set(0, 0.175, -0.62); g.add(hudTop);
+    const hudTop = new THREE.Mesh(new THREE.BoxGeometry(0.334, 0.012, 0.03), hudFrame); hudTop.position.set(0, 0.175, -0.62); g.add(hudTop);
 
     // ---- windscreen frame / canopy bow ----
     const frameMat = this.mat(0x2b2e33, { roughness: 0.7 });
-    const bow = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.012, 6, 30, Math.PI * 0.62), frameMat);
-    bow.rotation.z = Math.PI * 0.19; bow.position.set(0, -0.12, -0.8); bow.scale.set(1, 0.9, 1);
+    // Both frame arches are full half-circles whose ends sit exactly on the two canopy rails
+    // (rails are at x = +-0.5, y = -0.25), so they connect all the way across.
+    const arch = (r, thick) => {
+      const m = new THREE.Mesh(new THREE.TorusGeometry(r, thick, 8, 40, Math.PI), frameMat);
+      m.scale.set(1, 1.15, 1);
+      return m;
+    };
+    const bow = arch(0.5, 0.013);
+    bow.position.set(0, -0.25, -0.75);                   // windscreen frame in front of you
     g.add(bow);
     for (const s of [-1, 1]) {
       const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 1.2), frameMat);
       rail.position.set(s * 0.5, -0.25, -0.2); g.add(rail);
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.4, 0.02), frameMat);
-      post.position.set(s * 0.46, -0.03, -0.72); post.rotation.z = s * 0.35; g.add(post);
     }
-    this.canopyGroup = new THREE.Group(); this.canopyGroup.position.set(0, -0.2, 0.5);
-    const cbow = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.015, 6, 24, Math.PI), frameMat);
-    cbow.position.set(0, 0, -0.7); this.canopyGroup.add(cbow);
+    this.canopyGroup = new THREE.Group(); this.canopyGroup.position.set(0, -0.25, 0.5);
+    const cbow = arch(0.5, 0.015);
+    cbow.position.set(0, 0, -0.7);                       // canopy arch over your head (opens with the canopy)
+    this.canopyGroup.add(cbow);
     g.add(this.canopyGroup);
 
     // ---- side consoles: throttle (left), stick (center), switches ----
@@ -310,27 +333,33 @@ G.Cockpit = {
     this.switches.push(sw(leftTop, 0.04, 0.2, 'ENG L', 'Left engine master switch', () => this.mfds[0].toggleEngine(0), () => G.player.engOn[0]));
     this.switches.push(sw(leftTop, 0.04, 0.1, 'ENG R', 'Right engine master switch', () => this.mfds[0].toggleEngine(1), () => G.player.engOn[1]));
     this.addButton(leftTop, { x: 0.05, y: -0.05, w: 0.07, h: 0.035, text: 'APU', tip: 'Auxiliary power unit', action: () => { G.Audio.burst(1500, 2.5, 0.25, 'bandpass'); this.ufc('APU START'); setTimeout(() => G.feed('APU running', '#9bb3d0'), 1500); } });
-    this.addButton(leftTop, { x: 0.05, y: -0.12, w: 0.07, h: 0.035, text: 'AUTO\nTHR', tip: 'Auto throttle: hold current speed', action: () => G.Game.toggleAutoThrottle() });
+    this.addButton(leftTop, { x: 0.05, y: -0.12, w: 0.07, h: 0.035, text: 'AUTO\nTHR', tip: 'AUTO THROTTLE: holds your current speed. Green light = ON', isOn: () => !!G.Game.autoThrottle, action: () => G.Game.toggleAutoThrottle() });
     this.switches.push(sw(rightTop, -0.04, 0.2, 'CANOPY', 'CANOPY: open / close the glass bubble (only when stopped on the ground)', () => G.Game.toggleCanopy(), () => G.player.canopyTarget > 0,
       () => (G.player.canopyTarget > 0 ? ['OPEN', '#ffb02e'] : ['CLOSED', '#3dff6e'])));
-    this.switches.push(sw(rightTop, -0.04, 0.1, 'INT LT', 'Cockpit lights (for night)', () => { this.intLights = !this.intLights; }, () => this.intLights));
+    this.switches.push(sw(rightTop, -0.04, 0.1, 'INT LT', 'COCKPIT LIGHTS: two lamps light up the panel (great at night)', () => { this.intLights = !this.intLights; G.feed('Cockpit lights ' + (this.intLights ? 'ON' : 'OFF'), '#36e8ff'); }, () => this.intLights));
     this.switches.push(sw(rightTop, -0.04, 0.0, 'OXYGEN', 'Oxygen (turn OFF up high = bad idea!)', () => { this.o2 = !this.o2; G.feed('Oxygen ' + (this.o2 ? 'ON' : 'OFF'), this.o2 ? '#3dff6e' : '#ff4040'); }, () => this.o2));
     this.addButton(rightTop, { x: -0.05, y: -0.1, w: 0.07, h: 0.035, text: 'CAM', tip: 'Change camera view (V)', action: () => G.Cam.next() });
-    this.addButton(rightTop, { x: -0.05, y: -0.16, w: 0.07, h: 0.035, text: 'SMOKE', color: '#fff', bg: '#2050c0', tip: 'Air show smoke trail!', action: () => { G.player.smoke = !G.player.smoke; } });
+    this.addButton(rightTop, { x: -0.05, y: -0.16, w: 0.07, h: 0.035, text: 'SMOKE', color: '#fff', bg: '#2050c0', tip: 'AIR SHOW SMOKE trail (on/off). Green light = ON', isOn: () => !!G.player.smoke, action: () => { G.player.smoke = !G.player.smoke; G.feed('Smoke trail ' + (G.player.smoke ? 'ON' : 'OFF'), '#36e8ff'); } });
     // control stick
     this.stick = new THREE.Group(); this.stick.position.set(0, -0.62, -0.3); g.add(this.stick);
     const sRod = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.26, 10), this.mat(0x222)); sRod.position.y = 0.13; this.stick.add(sRod);
     const sGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.018, 0.09, 10), this.mat(0x111)); sGrip.position.y = 0.29; this.stick.add(sGrip);
     const trig = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.02, 0.01), this.mat(0xaa0000)); trig.position.set(0, 0.29, -0.022); this.stick.add(trig);
     // EJECT handle (yellow & black)
-    const ej = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.008, 6, 16, Math.PI), new THREE.MeshStandardMaterial({ map: G.canvasTex(64, 8, (c) => { for (let i = 0; i < 8; i++) { c.fillStyle = i % 2 ? '#111' : '#f0c020'; c.fillRect(i * 8, 0, 8, 8); } }) }));
-    ej.position.set(0, -0.6, -0.12); ej.rotation.x = -0.6;
+    // (it sits on top of the cockpit tub between your knees - it used to be buried inside the tub)
+    const ej = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.011, 8, 20, Math.PI), new THREE.MeshStandardMaterial({ map: G.canvasTex(64, 8, (c) => { for (let i = 0; i < 8; i++) { c.fillStyle = i % 2 ? '#111' : '#f0c020'; c.fillRect(i * 8, 0, 8, 8); } }), emissive: 0x302400 }));
+    ej.position.set(0, -0.525, -0.12); ej.rotation.x = -0.35;
     g.add(ej);
-    this.addButton(g, { mesh: ej, tip: 'EJECT! (click twice)', action: () => this.pressEject() });
+    this.addButton(g, { mesh: ej, tip: 'EJECT handle! Click it twice to eject', action: () => this.pressEject(), name: 'EJECT' });
 
-    // cockpit flood light for night
-    this.flood = new THREE.PointLight(0xffd8a0, 0, 2, 1.5);
-    this.flood.position.set(0, 0.2, 0.1); g.add(this.flood);
+    // cockpit flood lights (INT LT switch): two lamps on the canopy rails that shine on the panel
+    this.floods = []; this.lamps = [];
+    for (const s of [-1, 1]) {
+      const l = new THREE.PointLight(0xffd6a8, 0, 2.5, 1);
+      l.position.set(s * 0.4, -0.15, -0.4); g.add(l); this.floods.push(l);
+      const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.03, 10), new THREE.MeshBasicMaterial({ color: 0x2a2a24 }));
+      lamp.position.set(s * 0.47, -0.21, -0.4); lamp.rotation.z = s * 1.0; g.add(lamp); this.lamps.push(lamp);
+    }
     // little light so the panel isn't pitch black at night
     this.panelLight = new THREE.PointLight(0x9fb8ff, 0.05, 1.5);
     this.panelLight.position.set(0, -0.1, -0.2); g.add(this.panelLight);
@@ -460,6 +489,12 @@ G.Cockpit = {
         s.labelTex.needsUpdate = true;
       }
     }
+    // green on/off lights on toggle buttons
+    for (const b of this.buttons) {
+      if (!b.led) continue;
+      const on = !!b.isOn();
+      if (on !== b.ledOn) { b.ledOn = on; b.led.material.color.setHex(on ? 0x30ff50 : 0x0a1a0a); }
+    }
     // labels on the buttons around the 3 screens change when the page changes
     if (this.frame % 4 === 0) for (const m of this.mfds) {
       const B = m.buttons();
@@ -487,7 +522,8 @@ G.Cockpit = {
 
     // night lighting
     const night = G.World.isNight || G.World.gloomy < 0.5;
-    this.flood.intensity = this.intLights ? 1.2 : 0;
+    for (const l of this.floods) l.intensity = this.intLights ? 2.5 : 0;
+    for (const lp of this.lamps) lp.material.color.setHex(this.intLights ? 0xfff0b0 : 0x2a2a24);
     this.panelLight.intensity = night ? 0.25 : 0.02;
     const glow = this.labelGlow();
     if (glow !== this.lastGlow) { this.lastGlow = glow; for (const b of this.buttons) if (b.front && b !== this.hover) b.front.emissiveIntensity = glow; }
@@ -507,7 +543,7 @@ G.Cockpit = {
     if (this.mfds.some(m => m.page === 'FLIR') && this.frame % 4 === 2) this.renderFLIR();
   },
 
-  labelGlow() { return (G.World.isNight || G.World.gloomy < 0.5) ? (this.intLights ? 0.5 : 0.3) : 0.05; },
+  labelGlow() { if (this.intLights) return 0.6; return (G.World.isNight || G.World.gloomy < 0.5) ? 0.3 : 0.05; },
 
   setLamp(key, on) {
     const l = this.lights[key];

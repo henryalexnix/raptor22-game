@@ -242,7 +242,8 @@ G.HUD = {
     c.textAlign = 'center'; c.font = 'bold 16px Consolas';
     const w = G.WEAPONS[P.selected];
     const cnt = P.selected === 'gun' ? P.gunAmmo : P.stores[P.selected];
-    c.fillText((P.masterArm ? '' : 'SAFE  ') + w.short + ' ' + cnt, cx, cy + S * 0.5);
+    const wt = P.weaponWait();
+    c.fillText((P.masterArm ? '' : 'SAFE  ') + w.short + ' ' + cnt + (wt > 0 ? (P.gunJam > 0 && P.selected === 'gun' ? '  JAMMED ' : '  READYING ') + wt.toFixed(1) : '  READY'), cx, cy + S * 0.5);
     if (P.lock) {
       const d = P.lock.pos.distanceTo(P.pos);
       c.fillText((d / 1852).toFixed(1) + ' NM  ' + P.lock.name, cx, cy + S * 0.5 + 20);
@@ -259,7 +260,8 @@ G.HUD = {
     c.fillText('THR ' + (P.throttle > 0.86 ? 'AFTERBURNER' : Math.round(P.throttle * 100) + '%'), x, y + 44);
     c.fillText('G ' + P.gSmooth.toFixed(1) + '   M ' + P.mach.toFixed(2), x, y + 66);
     const w = G.WEAPONS[P.selected];
-    c.fillText(w.short + ' ' + (P.selected === 'gun' ? P.gunAmmo : P.stores[P.selected]) + '   FLR ' + P.flaresLeft, x, y + 88);
+    const wt2 = P.weaponWait();
+    c.fillText(w.short + ' ' + (P.selected === 'gun' ? P.gunAmmo : P.stores[P.selected]) + (wt2 > 0 ? ' (wait ' + wt2.toFixed(1) + ')' : ' READY') + '   FLR ' + P.flaresLeft, x, y + 88);
     c.fillText('FUEL ' + (G.config.unlimitedFuel ? '∞' : Math.round(P.fuel / P.maxFuel * 100) + '%') + '   HP ' + Math.max(0, Math.round(P.hp)) + '%', x, y + 110);
     if (P.gearPos > 0.01) c.fillText('GEAR DOWN', x + 260, y + 110);
   },
@@ -274,6 +276,7 @@ G.HUD = {
       const isLock = u === P.lock;
       const maxD = u.kind === 'air' ? 30000 : 15000;
       if (d > maxD && !isLock) continue;
+      if (u.team === 'red' && !isLock && !P.canSee(u)) continue;     // stealthy or too far: you can't see it yet
       const to = u.pos.clone().sub(camPos);
       if (to.dot(camFwd) < 0) {
         if (isLock) this.edgeArrow(c, u.pos, camPos, W, H, col, 'LOCK');
@@ -398,6 +401,7 @@ G.HUD = {
     }
   },
 
+
   drawWarnings(c, P, W, H) {
     const Wn = P.warnings;
     const blink = (performance.now() % 500) < 300;
@@ -405,12 +409,38 @@ G.HUD = {
     let y = H * 0.66;
     const big = (t, color) => { if (!blink) { y += 40; return; } c.fillStyle = color; c.fillText(t, W / 2, y); y += 40; };
     if (Wn.pullUp) big('PULL UP', '#ff3030');
-    if (Wn.missile) big('MISSILE', '#ff3030');
+    // ---- MISSILE WARNING that turns into FLARES NOW at the right moment ----
+    // Flares work once a missile is within about 3 km. The warning switches to FLARES NOW
+    // 1.5 seconds BEFORE the closest missile gets that close (and stays while it's inside).
+    const FLARE_ZONE = 3000;
+    let threat = null;
+    for (const m of G.Weapons.list) {
+      if (!m.alive || !m.isMissile || m.target !== P || m.lostLock) continue;
+      const rel = P.pos.clone().sub(m.pos); const dist = rel.length();
+      const closing = m.vel.clone().sub(P.vel).dot(rel.divideScalar(Math.max(dist, 1)));
+      const tZone = (dist - FLARE_ZONE) / Math.max(closing, 100);      // seconds until flares start working
+      if (!threat || tZone < threat.tZone) threat = { dist, tZone };
+    }
+    const flareNow = !!threat && (threat.dist <= FLARE_ZONE || threat.tZone <= 1.5);
+    // same spot, size, color and blinking as the MISSILE warning - only the words change
+    if (threat || Wn.missile) big(flareNow ? 'FLARES NOW' : 'MISSILE', '#ff3030');
     if (Wn.stall) big('STALL', '#ffb02e');
     if (Wn.fire) big('ENGINE FIRE', '#ff3030');
     if (this.inRange && P.selected !== 'gun') { c.fillStyle = G.config.hudRGB; c.font = 'bold 26px Consolas'; if (blink) c.fillText('SHOOT', W / 2, H * 0.6); }
     c.font = 'bold 18px Consolas';
     if (Wn.bingo) { c.fillStyle = '#ffb02e'; c.fillText('BINGO FUEL', W / 2, H * 0.9); }
+    // are you hiding from a SAM that's in range?
+    if (P.mode === 'flying') {
+      const near = G.units.filter(u => u.alive && u.isSam && u.team === 'red' && u.pos.distanceTo(P.pos) < 24000);
+      if (near.length && near.every(u => !u.canSeeP)) {
+        c.fillStyle = '#3dff6e';
+        c.fillText('HIDDEN FROM SAM RADAR - hugging the terrain', W / 2, H * 0.86);
+      } else if (near.some(u => u.canSeeP)) {
+        c.fillStyle = '#ff9040';
+        const flo = Math.max(...near.filter(u => u.canSeeP).map(u => u.radarFloor || 100));
+        c.fillText('SAM RADAR SEES YOU - get within ' + G.HUD.fmtAlt(flo) + ' ' + G.HUD.altUnit() + ' of the ground (or behind a hill) to hide', W / 2, H * 0.86);
+      }
+    }
     if (P.mode === 'cat') { c.fillStyle = '#fff'; c.fillText('ON THE CATAPULT: throttle up (R), then press SPACE to launch', W / 2, H * 0.8); }
     if (P.mode === 'ground' && P.speed < 1 && P.throttle < 0.1 && !P.tookOff) { c.fillStyle = '#fff'; c.fillText('Hold R to throttle up, then pull back (S / ↓) at 150 knots to take off', W / 2, H * 0.8); }
   },

@@ -117,22 +117,31 @@ G.Audio = {
   rwr() { this.tone(2000, 0.05, 0.04, 'sine'); },
 
   // ---- spoken voice (uses the computer's built-in voice) ----
-  speak(text, kind = 'radio') {
+  // interrupt = stop whatever is being said first (used for tutorial steps, so the
+  // instructor never falls behind and keeps talking about a step you already finished)
+  speak(text, kind = 'radio', interrupt = false) {
     if (this.voiceMode !== 'On' || !window.speechSynthesis) return;
     const now = performance.now();
-    if (this.lastSpeak[text] && now - this.lastSpeak[text] < 4000) return;
-    this.lastSpeak[text] = now;
-    if (kind === 'betty') speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text.replace(/<[^>]+>/g, ''));
-    u.rate = kind === 'betty' ? 1.1 : 1.15;
-    u.pitch = kind === 'betty' ? 1.3 : 0.8;
-    u.volume = 0.8;
+    const plain = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!plain) return;
+    if (!interrupt && this.lastSpeak[plain] && now - this.lastSpeak[plain] < 4000) return;
+    this.lastSpeak[plain] = now;
+    if (kind === 'betty' || interrupt) speechSynthesis.cancel();
     const voices = speechSynthesis.getVoices();
-    if (voices.length) {
-      const female = voices.find(v => /female|zira|samantha|susan|hazel/i.test(v.name));
-      const male = voices.find(v => /male|david|mark|daniel|george/i.test(v.name));
-      u.voice = kind === 'betty' ? (female || voices[0]) : (male || voices[0]);
+    const female = voices.find(v => /female|zira|samantha|susan|hazel/i.test(v.name));
+    const male = voices.find(v => /male|david|mark|daniel|george/i.test(v.name));
+    // Chrome's voice can get stuck on long speeches, so say it one sentence at a time
+    const parts = plain.match(/[^.!?]+[.!?]*/g) || [plain];
+    for (const part of parts) {
+      const s = part.trim();
+      if (!s) continue;
+      const u = new SpeechSynthesisUtterance(s);
+      u.rate = kind === 'betty' ? 1.1 : 1.15;
+      u.pitch = kind === 'betty' ? 1.3 : 0.8;
+      u.volume = 0.8;
+      if (voices.length) u.voice = kind === 'betty' ? (female || voices[0]) : (male || voices[0]);
+      speechSynthesis.speak(u);
     }
-    speechSynthesis.speak(u);
   },
+  hush() { if (window.speechSynthesis) speechSynthesis.cancel(); },
 };

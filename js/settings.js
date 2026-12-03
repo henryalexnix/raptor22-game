@@ -42,11 +42,11 @@ G.SETTINGS_DEF = [
 // ---------- Weapons ----------
 G.WEAPONS = {
   gun:    { name: 'M61A2 Vulcan 20mm', short: 'GUN' },
-  aim9:   { name: 'AIM-9X Sidewinder', short: 'AIM-9X', kind: 'air', seeker: 'ir', range: 10000, minRange: 300, speed: 900, turn: 60, bay: 'side', dmg: 110, cone: 50, color: '#ffd84d' },
-  aim120: { name: 'AIM-120D AMRAAM', short: 'AIM-120', kind: 'air', seeker: 'radar', range: 50000, minRange: 1000, speed: 1250, turn: 42, bay: 'main', dmg: 110, cone: 60, color: '#ffffff' },
+  aim9:   { name: 'AIM-9X Sidewinder', short: 'AIM-9X', kind: 'air', seeker: 'ir', range: 8000, minRange: 300, speed: 720, turn: 55, bay: 'side', dmg: 110, cone: 50, color: '#ffd84d' },
+  aim120: { name: 'AIM-120D AMRAAM', short: 'AIM-120', kind: 'air', seeker: 'radar', range: 30000, minRange: 1000, speed: 950, turn: 38, bay: 'main', dmg: 110, cone: 60, color: '#ffffff' },
   gbu32:  { name: 'GBU-32 JDAM (1000 lb bomb)', short: 'GBU-32', kind: 'ground', bomb: true, bay: 'main', dmg: 400, radius: 70, color: '#8a9a5b' },
   gbu39:  { name: 'GBU-39 Small Diameter Bomb', short: 'GBU-39', kind: 'ground', bomb: true, glide: true, bay: 'main', dmg: 200, radius: 35, color: '#b0b0b0' },
-  agm88:  { name: 'AGM-88 HARM (radar hunter)', short: 'AGM-88', kind: 'ground', seeker: 'arm', range: 60000, speed: 950, turn: 20, bay: 'main', dmg: 250, radius: 30, color: '#e0e0e0' },
+  agm88:  { name: 'AGM-88 HARM (radar hunter)', short: 'AGM-88', kind: 'ground', seeker: 'arm', range: 40000, speed: 800, turn: 20, bay: 'main', dmg: 250, radius: 30, color: '#e0e0e0' },
   agm84:  { name: 'AGM-84 Harpoon (anti-ship)', short: 'AGM-84', kind: 'ship', seeker: 'radar', range: 90000, speed: 300, turn: 8, bay: 'ext', dmg: 600, radius: 30, color: '#c8c8c8' },
 };
 G.WEAPON_KEYS = ['gun', 'aim9', 'aim120', 'gbu32', 'gbu39', 'agm88', 'agm84'];

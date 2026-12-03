@@ -94,9 +94,23 @@ G.Tutorial = {
     const el = document.getElementById('tutorialBox');
     el.classList.remove('hidden');
     el.innerHTML = `<div class="tstep">FLIGHT SCHOOL - STEP ${n} OF ${total}</div>${text}`;
-    G.Audio.speak(text.replace(/<[^>]+>/g, ' '), 'radio');
+    G.Audio.speak(text, 'radio', true);     // interrupt: stop talking about the old step first
   },
   hide() { document.getElementById('tutorialBox').classList.add('hidden'); },
+  // live coach line at the bottom of the tutorial box (used while landing)
+  coach(html, stats, changed) {
+    const box = document.getElementById('tutorialBox');
+    let el = document.getElementById('coachLine');
+    if (!el) { el = document.createElement('div'); el.id = 'coachLine'; box.appendChild(el); }
+    el.innerHTML = `<div class="ctitle">COACH - DO THIS NOW:</div>${html}<div class="cstats">${stats}</div>`;
+    // say it out loud when the advice changes (not over and over)
+    const now = performance.now();
+    if (changed && now - (this.lastSay || 0) > 2500) {
+      this.lastSay = now;
+      G.Audio.speak(html, 'radio', true);
+      G.Audio.tone(1100, 0.08, 0.05, 'sine');
+    }
+  },
 };
 
 G.Game = {
@@ -143,9 +157,11 @@ G.Game = {
     click('btnBriefBack', () => { this.show('builder'); G.Builder.render(); });
     click('btnStart', () => this.startMission(this.pendingCfg));
     click('btnResume', () => this.pause(false));
-    click('btnRestart', () => this.startMission(G.config));
+    const again = () => (this.mode === 'bomber' ? G.Bomber.start() : this.startMission(G.config));
+    click('btnRestart', again);
+    click('btnBomber', () => G.Bomber.start());
     click('btnQuit', () => this.quit());
-    click('btnEndRestart', () => this.startMission(G.config));
+    click('btnEndRestart', again);
     click('btnEndBuilder', () => this.quit());
     const full = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); };
     click('btnFull', full);
@@ -155,6 +171,7 @@ G.Game = {
     click('btnTut1', () => this.startTutorial(0));
     click('btnTut2', () => this.startTutorial(1));
     click('btnTut3', () => this.startTutorial(2));
+    click('btnTut4', () => this.startTutorial(3));
     click('btnTutBack', () => this.show('menu'));
     click('btnEndNext', () => this.startTutorial(G.config.tutorialIndex + 1));
   },
@@ -166,7 +183,7 @@ G.Game = {
     for (const k of ['voice', 'hudColor', 'units', 'graphics']) G.choice[k] = save[k];
     const set = (id, val) => { const s = G.SETTINGS_DEF.find(x => x.id === id); G.choice[id] = Math.max(0, s.options.indexOf(val)); };
     set('time', 'Noon'); set('weather', i === 0 ? 'Scattered Clouds' : 'Clear'); set('wind', 'Calm');
-    set('damage', 'Invincible'); set('fuel', 'Unlimited'); set('gfx', 'Off'); set('sams', 'None');
+    set('damage', 'Invincible'); set('fuel', i === 3 ? '100%' : 'Unlimited'); set('gfx', i === 3 ? 'Normal' : 'Off'); set('sams', 'None');   // lesson 4 needs real fuel (leak) and blackouts
     set('enemySkill', 'Rookie'); set('enemyMissiles', 'Guns Only'); set('seed', 'Layout A'); set('flight', 'Realistic');
     set('map', i === 1 ? 'Desert' : 'Forest Valley');
     set('start', i === 2 ? 'Air Base' : 'In the Air'); set('cutscene', 'Off (you fly it)'); set('airStart', 'Medium (3,000 m)');
@@ -223,6 +240,7 @@ G.Game = {
   },
 
   build(cfg) {
+    if (this.mode === 'bomber') G.Bomber.stop();
     G.config = cfg;
     G.Audio.init();
     G.Audio.voiceMode = cfg.voice;
@@ -234,6 +252,7 @@ G.Game = {
     G.units = [];
     G.carrier = null; G.base = null; G.mission = null;
     G.Models._mats = {};
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();   // menu buttons must not keep keyboard focus (Space/Enter would click them again)
     this.ended = false; this.kills = 0; this.score = 0; this.missionTime = 0; this.ejectSeat = null; this.autoThrottle = 0;
     this.grace = Infinity; this.graceSet = false; this.lastWingCmd = null; this.homeWP = null;
     G.Tutorial.hide();
@@ -308,6 +327,12 @@ G.Game = {
   frame() {
     const dt = Math.min(this.clock.getDelta(), 0.05);
     if (this.state !== 'playing' && this.state !== 'paused' && this.state !== 'ended') return;
+    if (this.mode === 'bomber') {           // FORTRESS GUNNERS mode has its own update + HUD
+      if (this.state === 'playing' || this.state === 'ended') G.Bomber.update(dt);
+      G.renderer.render(G.scene, G.camera);
+      G.Bomber.drawHUD(dt);
+      return;
+    }
     if (this.state === 'playing' || this.state === 'ended') this.update(dt);
     G.renderer.render(G.scene, G.camera);
     G.HUD.draw(dt);
@@ -380,6 +405,7 @@ G.Game = {
       const P = G.player;
       if (e.code === 'Escape' || e.code === 'KeyP') { this.pause(this.state === 'playing'); return; }
       if (this.state !== 'playing') return;
+      if (this.mode === 'bomber') { G.Bomber.onKey(e.code); return; }
       if (e.code === 'Enter' && G.Cutscene.active) { G.Cutscene.skip(); return; }
       if (G.Cutscene.active) return;
       switch (e.code) {
@@ -429,8 +455,14 @@ G.Game = {
   },
   toggleCanopy() {
     const P = G.player;
-    if (P.mode !== 'ground' || P.speed > 5) { G.feed('Only open the canopy when stopped on the ground', '#ffb02e'); return; }
-    P.canopyTarget = P.canopyTarget ? 0 : 1;
+    const opening = !P.canopyTarget;
+    // you can always close it; opening needs you on the ground and nearly stopped (under ~15 knots)
+    if (opening && (!(P.mode === 'ground' || P.mode === 'cat') || P.speed > 8)) {
+      G.feed(P.mode === 'flying' ? 'Can\'t open the canopy while flying!' : 'Slow down first (pull throttle to idle with F, brakes Z) to open the canopy', '#ffb02e');
+      return;
+    }
+    P.canopyTarget = opening ? 1 : 0;
+    G.feed('Canopy ' + (opening ? 'OPENING' : 'CLOSING'), '#36e8ff');
     G.Audio.burst(300, 1.5, 0.15);
   },
   toggleAutoThrottle() {
@@ -521,7 +553,7 @@ G.Game = {
     document.getElementById('endTitle').textContent = title || (ok ? 'MISSION COMPLETE' : 'MISSION FAILED');
     document.getElementById('endTitle').style.color = ok ? '#3dff6e' : '#ff4040';
     const ti = G.config.tutorialIndex;
-    document.getElementById('btnEndNext').classList.toggle('hidden', !(ok && ti !== undefined && ti < 2));
+    document.getElementById('btnEndNext').classList.toggle('hidden', !(ok && ti !== undefined && ti < 3));
     G.Tutorial.hide();
     const P = G.player;
     document.getElementById('endText').textContent =
@@ -534,11 +566,14 @@ G.Game = {
     this.state = on ? 'paused' : 'playing';
     this.show(on ? 'pause' : null);
     if (on && window.speechSynthesis) speechSynthesis.cancel();
+    if (on && document.pointerLockElement) document.exitPointerLock();
     if (G.Audio.ctx) { if (on) G.Audio.ctx.suspend(); else G.Audio.ctx.resume(); }
     this.keys = {};
   },
 
   quit() {
+    const wasBomber = this.mode === 'bomber';
+    if (wasBomber) G.Bomber.stop();
     this.state = 'menu';
     G.Audio.stopEngine();
     if (G.Audio.ctx && G.Audio.ctx.state === 'suspended') G.Audio.ctx.resume();
@@ -549,6 +584,8 @@ G.Game = {
     document.getElementById('gameUI').classList.add('hidden');
     G.renderer.domElement.style.display = 'none';
     G.renderer.domElement.style.filter = '';
+    document.getElementById('blackout').style.opacity = 0;
+    if (wasBomber) { this.show('menu'); return; }
     this.show('builder');
     G.Builder.render();
   },
@@ -571,7 +608,7 @@ G.Game = {
     G.bigMessage('EJECT! EJECT! EJECT!', 3, '#ff4040');
     this.ejectedPlane = { vel: P.vel.clone(), wasFlying: wasMode === 'flying' };
     G.Cam.setMode('chase');
-    setTimeout(() => this.fail('You ejected! The pilot is safe, but the jet is lost.', 0.1), 9000);
+    setTimeout(() => { if (G.mission && G.mission.ejectWins) this.win('You ejected safely. Lesson complete!'); else this.fail('You ejected! The pilot is safe, but the jet is lost.', 0.1); }, 9000);
   },
   updateEject(dt) {
     const s = this.ejectSeat;
